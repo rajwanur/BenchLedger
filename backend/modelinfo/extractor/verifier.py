@@ -11,6 +11,7 @@ from modelinfo.extractor.llm_client import LLMExtractor
 from modelinfo.extractor.patterns import (
     clean_quant_label,
     detect_hardware_match,
+    document_mentions_model,
     infer_engine_from_url,
     infer_hardware_from_url,
 )
@@ -206,6 +207,13 @@ def extract_from_document(
             " | ".join(f"{k}: {v}" for k, v in r.items()) for r in doc.tables
         )
         raw_blob = f"{doc.text}\n{table_rows_text}"
+
+    # A document that never names the model (e.g. another model's engine README) cannot hold a benchmark of it.
+    doc_mentions_model = assume_model_match or document_mentions_model(raw_blob, model)
+    if not doc_mentions_model:
+        return []
+
+    if doc.tables:
         structured_drafts.extend(
             extract_from_structured_tables(
                 doc.tables,
@@ -221,8 +229,6 @@ def extract_from_document(
 
     extractor = llm_extractor if llm_extractor is not None else LLMExtractor(cfg.settings)
     llm_verified: list[BenchmarkEntry] = []
-    aliases = [a.lower() for a in (model.aliases or [model.display_name]) if len(a) >= 3]
-    doc_mentions_model = assume_model_match or any(a in raw_blob.lower() for a in aliases)
     if extractor.enabled and doc_mentions_model:
         llm_drafts = extractor.extract(
             doc.text,

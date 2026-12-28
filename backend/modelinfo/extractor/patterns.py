@@ -9,6 +9,7 @@ from modelinfo.models import (
     EngineName,
     HardwareMatch,
     MemoryMode,
+    ModelRecord,
     OSType,
     SpecDecodingMethod,
 )
@@ -97,6 +98,17 @@ def detect_engine(text: str) -> EngineName:
         if pattern.search(text):
             return engine
     return EngineName.OTHER
+
+
+def model_aliases(model: ModelRecord) -> list[str]:
+    """Lower-cased display name / aliases of at least three characters used to tie evidence to a model."""
+    return [a.lower() for a in (model.aliases or [model.display_name]) if len(a) >= 3]
+
+
+def document_mentions_model(text: str, model: ModelRecord) -> bool:
+    """True when the text names the model anywhere; a document that never names it cannot benchmark it."""
+    lower = text.lower()
+    return any(alias in lower for alias in model_aliases(model))
 
 
 def infer_engine_from_url(url: str) -> EngineName | None:

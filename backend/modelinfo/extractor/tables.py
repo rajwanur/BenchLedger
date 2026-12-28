@@ -16,6 +16,7 @@ from modelinfo.extractor.patterns import (
     detect_quant,
     detect_spec_decoding,
     detect_storage_note,
+    document_mentions_model,
     infer_engine_from_url,
     infer_hardware_from_url,
     parse_first_float,
@@ -196,6 +197,8 @@ def extract_from_markdown_tables(
     assume_model_match: bool = False,
 ) -> list[BenchmarkEntry]:
     entries: list[BenchmarkEntry] = []
+    if not assume_model_match and not document_mentions_model(text, model):
+        return entries
     doc_context = text[:1200]
     for table in parse_markdown_tables(text):
         for row in table:
