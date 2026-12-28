@@ -466,5 +466,19 @@ def compare_cmd(
         print(md)
 
 
+@app.command("serve")
+def serve_cmd(
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind address for local Web Dashboard."),
+    port: int = typer.Option(8000, "--port", help="Port for local Web Dashboard."),
+) -> None:
+    """Start the local FastAPI server + React Web Dashboard (with live rendered Markdown viewer)."""
+    import uvicorn
+
+    from modelinfo.api import create_app
+
+    console.print(f"[green]Starting Modelinfo dashboard on http://{host}:{port}[/green]")
+    uvicorn.run(create_app(), host=host, port=port)
+
+
 if __name__ == "__main__":
     app()

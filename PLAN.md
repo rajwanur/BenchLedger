@@ -322,15 +322,10 @@ Modelinfo/
 - [x] Implement `reporting/analyzer.py` (Windows vs Linux dual-boot verdict + "Why Numbers Differ"), `reporting/manifest.py` (exact files, draft checkpoints, NAS/NVMe placement), `reporting/markdown.py` (6-section GFM report + comparison table), and `pipeline.py`.
 - [x] Added `modelinfo research`, `modelinfo report`, `modelinfo compare`, and quant-deduped `modelinfo profile`.
 
-### Phase 5 — Local Web Dashboard (with Rendered Markdown Viewer)
-- Build FastAPI routes (`api.py`) serving models, benchmarks, research jobs, manual Discord inbox, adapter health, and raw/rendered report endpoints.
-- Build Vite + React + TypeScript dashboard featuring:
-  - Model library & search
-  - **Live Rendered Markdown Report Viewer** (full GFM tables, Mermaid architecture/comparison diagrams, syntax-highlighted launch commands, one-click Copy/Download `.md`)
-  - Toggle between **Interactive Filterable Tables** (OS, engine, backend, quant, spec decoding, memory mode, node count, trust tier) and **Rendered Markdown Report**
-  - Side-by-side multi-model comparison page
-  - Manual Discord / Snippet Inbox & adapter health panel
-- **Exit criteria:** Dashboard runs locally, renders generated Markdown reports cleanly, filters accurately, and ingests manual Discord snippets.
+### Phase 5 — Local Web Dashboard (with Rendered Markdown Viewer) *(Complete)*
+- [x] Built FastAPI backend (`api.py`) serving models, benchmarks, background research jobs, manual Discord inbox, adapter health, comparison, and `/api/models/{id}/report`.
+- [x] Built Vite + React + TypeScript + Tailwind v4 dashboard (`frontend/`) with **Live Rendered Markdown Report Viewer** (GFM tables, Raw/Rendered toggle, Copy/Download `.md`), interactive filterable tables, side-by-side comparison, Manual Discord Inbox, and Health Panel.
+- [x] Added `modelinfo serve` command serving both API and built SPA bundle (`frontend/dist/`).
 
 ### Phase 6 — Polish, Freshness & Packaging
 - Add `modelinfo refresh --stale-days 7` to re-check tracked models, leaderboards, and curated mega-threads (`1ytdr0v`, etc.).
