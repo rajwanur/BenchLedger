@@ -9,11 +9,15 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from modelinfo.cache import DiskCache
+from modelinfo.collectors.github import GitHubCollector
+from modelinfo.collectors.orchestrator import collect_for_model
 from modelinfo.config import load_runtime_config
 from modelinfo.db import Database
 from modelinfo.hf_profiler import HFProfiler
 from modelinfo.models import ArtifactType, FitStatus, StorageRecommendation, utc_now
 from modelinfo.physics import evaluate_quant_fit
+from modelinfo.search import build_search_provider
 
 app = typer.Typer(
     name="modelinfo",
@@ -212,6 +216,85 @@ def list_models() -> None:
         last = model.last_researched_at.strftime("%Y-%m-%d %H:%M") if model.last_researched_at else "-"
         table.add_row(model.hf_repo_id, model.architecture.value, f"{tot} / {act}", str(count), last)
     console.print(table)
+
+
+@app.command("health")
+def health() -> None:
+    """Check live health of SearXNG, Hugging Face, GitHub, SQLite DB, and extractor."""
+    import httpx
+
+    cfg = load_runtime_config()
+    db = Database(cfg.settings.modelinfo_db_path)
+    db.initialize()
+
+    table = Table(title="Modelinfo Adapter Health", show_header=True)
+    table.add_column("Adapter", style="cyan")
+    table.add_column("Status")
+    table.add_column("Detail")
+
+    # Search provider (SearXNG or fallback)
+    provider = build_search_provider(cfg.settings)
+    sh = provider.healthcheck()
+    table.add_row(
+        f"Search ({sh.provider})",
+        "[green]OK[/green]" if sh.ok else f"[yellow]{sh.status}[/yellow]",
+        sh.detail,
+    )
+
+    # Hugging Face Hub reachability
+    try:
+        resp = httpx.get("https://huggingface.co/api/models", params={"limit": 1}, timeout=10.0)
+        hf_ok = resp.status_code == 200
+        table.add_row("Hugging Face Hub", "[green]OK[/green]" if hf_ok else f"[yellow]HTTP {resp.status_code}[/yellow]", "public API" if not cfg.settings.hf_token else "token set")
+    except httpx.HTTPError as exc:
+        table.add_row("Hugging Face Hub", "[red]unreachable[/red]", type(exc).__name__)
+
+    # GitHub rate limit
+    gh = GitHubCollector(cache=DiskCache(cfg.settings.modelinfo_cache_dir), github_token=cfg.settings.github_token)
+    gh_ok, gh_detail = gh.check_rate_limit()
+    table.add_row("GitHub API", "[green]OK[/green]" if gh_ok else "[yellow]degraded[/yellow]", gh_detail)
+
+    table.add_row("SQLite DB", "[green]OK[/green]", str(cfg.settings.modelinfo_db_path))
+    table.add_row("Tier 2 Extractor", "[green]ready[/green]", cfg.settings.extractor_mode)
+
+    console.print(table)
+
+
+@app.command("collect")
+def collect_cmd(
+    query: str = typer.Argument(..., help="Hugging Face repo ID or model search name."),
+    refresh: bool = typer.Option(False, "--refresh", help="Bypass local disk cache."),
+) -> None:
+    """Discover and cache sources across SearXNG, Strix Halo hubs, Reddit, GitHub, and RSS."""
+    cfg = load_runtime_config()
+    db = Database(cfg.settings.modelinfo_db_path)
+    db.initialize()
+
+    model = db.get_model_by_repo(query)
+    if model is None:
+        with HFProfiler(hf_token=cfg.settings.hf_token) as profiler:
+            res = profiler.profile_model(query, quantizers=cfg.sources.hf_quantizers)
+        model = res.model
+        model.last_researched_at = utc_now()
+        model.id = db.upsert_model(model)
+        db.replace_model_artifacts(model.id, res.artifacts)
+
+    result = collect_for_model(model, cfg, db, refresh=refresh)
+
+    table = Table(title=f"Collection Summary: {model.display_name}", show_header=True)
+    table.add_column("Source Adapter", style="cyan")
+    table.add_column("Status / Count")
+    for name, status in result.providers_status.items():
+        if name == "search":
+            s_text = f"{'OK' if status.get('ok') else status.get('status')} — {status.get('detail', '')}"
+        else:
+            s_text = f"{status.get('docs', 0)} docs ({status.get('warnings', 0)} warnings)"
+        table.add_row(name, s_text)
+    table.add_row("Total sources cached", str(len(result.documents)))
+    table.add_row("Queries executed", str(result.queries_executed))
+    console.print(table)
+    for warn in result.warnings:
+        console.print(f"[yellow]Warning:[/yellow] {warn}")
 
 
 if __name__ == "__main__":

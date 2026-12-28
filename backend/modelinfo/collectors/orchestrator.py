@@ -1,0 +1,147 @@
+"""Orchestrates multi-source discovery, caching, and source persistence in SQLite."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from modelinfo.cache import DiskCache
+from modelinfo.collectors.base import CollectedDocument
+from modelinfo.collectors.feeds import FeedsCollector
+from modelinfo.collectors.github import GitHubCollector
+from modelinfo.collectors.reddit import RedditCollector
+from modelinfo.collectors.strix_hubs import StrixHubsCollector
+from modelinfo.config import RuntimeConfig
+from modelinfo.db import Database
+from modelinfo.models import ModelRecord, SourceRecord, SourceTrustTier, SourceType
+from modelinfo.search import SearchProvider, build_search_provider
+
+
+class CollectionResult(BaseModel):
+    documents: list[CollectedDocument] = Field(default_factory=list)
+    providers_status: dict[str, Any] = Field(default_factory=dict)
+    queries_executed: int = 0
+    warnings: list[str] = Field(default_factory=list)
+
+
+def persist_documents(db: Database, documents: list[CollectedDocument]) -> dict[str, int]:
+    """Upsert collected documents into sources + FTS5 and return {url: source_id}."""
+    url_to_id: dict[str, int] = {}
+    for doc in documents:
+        excerpt = doc.text[:2000] if doc.text else ""
+        src_id = db.upsert_source(
+            SourceRecord(
+                url=doc.url,
+                source_type=doc.source_type,
+                source_trust_tier=doc.source_trust_tier,
+                title=doc.title or None,
+                author=doc.author,
+                published_at=doc.published_at,
+                raw_cache_path=doc.raw_cache_path,
+                content_hash=doc.content_hash,
+            ),
+            excerpt=excerpt,
+        )
+        url_to_id[doc.url] = src_id
+    return url_to_id
+
+
+def collect_for_model(
+    model: ModelRecord,
+    cfg: RuntimeConfig,
+    db: Database,
+    refresh: bool = False,
+    search_provider: SearchProvider | None = None,
+) -> CollectionResult:
+    """Run all configured collectors with fault isolation (one failing source never aborts the run)."""
+    cache = DiskCache(cfg.settings.modelinfo_cache_dir)
+    provider = search_provider or build_search_provider(cfg.settings)
+
+    all_docs: list[CollectedDocument] = []
+    warnings: list[str] = []
+    providers_status: dict[str, Any] = {}
+    queries_executed = 0
+
+    # 1. Search healthcheck + query pack discovery
+    search_health = provider.healthcheck()
+    providers_status["search"] = search_health.model_dump()
+    if search_health.ok:
+        seen_web_urls: set[str] = set()
+        for template in cfg.sources.query_packs:
+            query = template.format(model=model.display_name)
+            queries_executed += 1
+            try:
+                hits = provider.search(query, limit=6)
+                for hit in hits:
+                    if hit.url in seen_web_urls or "reddit.com" in hit.url.lower():
+                        continue
+                    seen_web_urls.add(hit.url)
+                    all_docs.append(
+                        CollectedDocument(
+                            url=hit.url,
+                            source_type=SourceType.SEARXNG_WEB,
+                            source_trust_tier=SourceTrustTier.COMMUNITY_MEASURED,
+                            title=hit.title,
+                            published_at=hit.published_at,
+                            text=f"{hit.title}\n{hit.snippet}".strip(),
+                            metadata={"query": query, "search_engine": hit.engine},
+                        )
+                    )
+            except Exception as exc:  # pragma: no cover - defensive fault isolation
+                warnings.append(f"Search query failed: {type(exc).__name__}")
+    else:
+        warnings.append(f"Search degraded ({search_health.status}): {search_health.detail}")
+
+    # 2. Strix Halo hubs & leaderboards
+    hubs_collector = StrixHubsCollector(cache=cache)
+    hub_docs, hub_warns = hubs_collector.collect(cfg.sources.strix_hubs, model=model, refresh=refresh)
+    all_docs.extend(hub_docs)
+    warnings.extend(hub_warns)
+    providers_status["strix_hubs"] = {"docs": len(hub_docs), "warnings": len(hub_warns)}
+
+    # 3. Reddit curated mega-threads + discovered threads
+    reddit_collector = RedditCollector(
+        cache=cache,
+        settings=cfg.settings,
+        search_provider=provider if search_health.ok else None,
+    )
+    rd_docs, rd_warns, rd_queries = reddit_collector.collect(
+        model=model,
+        reddit_cfg=cfg.sources.reddit,
+        curated_threads=cfg.sources.curated_threads,
+        refresh=refresh,
+    )
+    all_docs.extend(rd_docs)
+    warnings.extend(rd_warns)
+    queries_executed += rd_queries
+    providers_status["reddit"] = {"docs": len(rd_docs), "warnings": len(rd_warns)}
+
+    # 4. GitHub repos, issues, releases & halogen/radiance keyword discovery
+    gh_collector = GitHubCollector(cache=cache, github_token=cfg.settings.github_token)
+    gh_docs, gh_warns, gh_queries = gh_collector.collect(
+        model=model,
+        repos_cfg=cfg.sources.github_repos,
+        keyword_engines=cfg.sources.github_keyword_engines,
+        refresh=refresh,
+    )
+    all_docs.extend(gh_docs)
+    warnings.extend(gh_warns)
+    queries_executed += gh_queries
+    providers_status["github"] = {"docs": len(gh_docs), "warnings": len(gh_warns)}
+
+    # 5. Engine blogs / RSS feeds
+    feeds_collector = FeedsCollector(cache=cache)
+    feed_docs, feed_warns = feeds_collector.collect(cfg.sources.rss_feeds, model=model, refresh=refresh)
+    all_docs.extend(feed_docs)
+    warnings.extend(feed_warns)
+    providers_status["rss_feeds"] = {"docs": len(feed_docs), "warnings": len(feed_warns)}
+
+    persist_documents(db, all_docs)
+
+    return CollectionResult(
+        documents=all_docs,
+        providers_status=providers_status,
+        queries_executed=queries_executed,
+        warnings=warnings,
+    )

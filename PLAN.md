@@ -308,11 +308,10 @@ Modelinfo/
 - [x] Implement SQLite schema (`db.py`), domain models (`models.py`), `hf_profiler.py`, `physics.py`, and Typer+Rich CLI (`cli.py`).
 - [x] **Verified:** `pytest` (11/11 passing), `modelinfo config-check`, live `modelinfo profile Qwen/Qwen2.5-32B-Instruct` (99 artifacts + 2 `spec_draft` repos discovered), and `modelinfo list`.
 
-### Phase 2 — Multi-Source Collectors & Local Cache
-- Implement `search/searxng.py` (connecting via `SEARCH_BASE_URL` in gitignored `.env`) + healthcheck + optional fallback.
-- Implement `collectors/strix_hubs.py` (`radeon-arena.com/strix/leaderboard`, `strixhalo.wiki`, `strix-halo-toolboxes.com`, `gufo.blog`).
-- Implement `collectors/reddit.py` (curated mega-thread `1ytdr0v` + `r/StrixHalo` & `r/LocalLLaMA` + nested comments), `collectors/github.py` (`gufo`, `crucible-strix-halo`, `strix-halo-engine-lab`, `Strata`, `llama.cpp`, `ik_llama.cpp`, `vLLM`, `SGLang`, `Lemonade`, `halogen`/`radiance` search), `collectors/feeds.py`, and `collectors/webpage.py`.
-- **Exit criteria:** `modelinfo collect <model>` caches sources and reports adapter health and hit counts.
+### Phase 2 — Multi-Source Collectors & Local Cache *(Complete)*
+- [x] Implement `cache.py`, `search/searxng.py` (with `format=json` healthcheck & masked LAN output) + `search/fallback.py`.
+- [x] Implement `collectors/strix_hubs.py` (HTML table parser), `collectors/reddit.py` (curated `1ytdr0v` + nested comments + OAuth/RSS fallback), `collectors/github.py`, `collectors/feeds.py`, `collectors/webpage.py`, and fault-isolated `collectors/orchestrator.py`.
+- [x] Added `modelinfo health` and `modelinfo collect` CLI commands with mocked `respx` tests.
 
 ### Phase 3 — Two-Tier Parsing, Verification & Manual Discord Inbox
 - Implement `extractor/heuristic.py` (Tier 1 Markdown/table parsers + zero-LLM Tier 2 fallback).
