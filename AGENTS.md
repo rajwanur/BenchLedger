@@ -25,7 +25,7 @@ Unless overridden in `config/hardware_profile.yaml`, evaluate all models and ben
 
 First-class engine identifiers recognized by schemas, parsers, and query packs:
 
-- Strix-Halo-specialized / emerging engines: `gufo` (`gufo-org/gufo`), `loom` (`loom-fun.dev`, `ROCm/hrx-system`, `huggingface.co/loom-fun`), `crucible` (`jaedync/crucible-strix-halo`), `strata` (`Niko1221/Strata`), `strix_halo_engine_lab` (`hyukudan/strix-halo-engine-lab`), `halogen`, `radiance`
+- Strix-Halo-specialized / emerging engines: `gufo` (`gufo-org/gufo`), `loom` (`loom-fun.dev`, `ROCm/hrx-system`, `huggingface.co/loom-fun`), `crucible` (`jaedync/crucible-strix-halo`), `strata` (`Niko1221/Strata`), `strix_halo_engine_lab` (`hyukudan/strix-halo-engine-lab`), `halogen` (`peonist-ai/halogen-flash-server`, `peonist-ai/halogen-server`, `peonist.ai/halogen/`), `radiance`
 - General engines: `llama.cpp`, `ik_llama.cpp`, `vllm`, `sglang`, `lemonade`, `ollama`, `lm_studio`, `koboldcpp`, `other`
 
 ## 4. Core Engineering & Data-Integrity Rules
@@ -53,7 +53,7 @@ First-class engine identifiers recognized by schemas, parsers, and query packs:
      - For `node_count > 1`, tag `multi_node_usb4` and isolate from single-node rankings.
 
 4. **Two-Tier Extraction Rule**
-   - **Tier 1 (Deterministic Parsers — zero LLM):** Always use direct structured parsers for Hugging Face Hub API, `radeon-arena.com/strix/leaderboard`, `strixhalo.wiki`, `strix-halo-toolboxes.com`, `gufo.blog`, and structured Markdown tables.
+   - **Tier 1 (Deterministic Parsers — zero LLM):** Always use direct structured parsers for Hugging Face Hub API, `radeon-arena.com/data/bundle.json` (`radeon-arena.com/strix/leaderboard`), `loom-fun.dev/assets/loom-data.js`, `peonist-ai/halogen-flash-server` / `peonist-ai/halogen-server` docs, `strixhalo.wiki`, `strix-halo-toolboxes.com`, `gufo.blog`, and structured Markdown tables.
    - **Tier 2 (Pluggable Unstructured Text Reader):** For messy Reddit/GitHub/blog/Discord prose, support three modes via `.env` (`cloud_api`, optional `local_openai_compat`, or zero-LLM `heuristic_only` fallback). All modes must enforce verbatim `evidence_quote` verification before saving metrics.
 
 5. **Respect Access Controls & Platform Rules**
@@ -81,7 +81,7 @@ See [PLAN.md](./PLAN.md) for the full architecture and phased roadmap.
 ## 6. Development Workflow
 
 - Keep commits small, focused, and atomic.
+- **Commit cleanly after every completed and verified stage/milestone** (do not batch multiple stages into a single commit).
 - Add or update golden fixture tests in `tests/` whenever modifying parsers, Tier 2 extraction prompts/heuristics, normalization rules, or physics sanity checks.
 - Do not commit runtime artifacts under `data/` or any `.env` files.
 - Keep `AGENTS.md` and `PLAN.md` updated whenever architectural decisions, target hardware presets, or source adapters change.
-- For this planning phase, no application source code is implemented until the updated plan in `PLAN.md` is approved to start Phase 1.
