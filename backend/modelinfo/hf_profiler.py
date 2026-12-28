@@ -216,15 +216,32 @@ def _extract_safetensors_artifact(
     )
 
 
+_TRAILING_VARIANT_RE = re.compile(r"[-_](?:Instruct|Chat|Base|It|Preview|FP8|BF16)$", re.IGNORECASE)
+_TRAILING_PARAMS_RE = re.compile(r"[-_]\d+(?:\.\d+)?B(?:[-_]A\d+(?:\.\d+)?B)?$", re.IGNORECASE)
+_VERSION_TOKEN_RE = re.compile(r"^v?\d+[a-z]?$", re.IGNORECASE)
+
+
 def _generate_aliases(repo_id: str) -> list[str]:
     stem = repo_id.split("/")[-1]
     stem = re.sub(r"[-_](GGUF|EXL3|EXL2|AWQ|GPTQ|MLX.*)$", "", stem, flags=re.IGNORECASE)
     aliases = {stem}
-    cleaned = re.sub(r"[-_](Instruct|Chat|Base|It|Preview|FP8|BF16)$", "", stem, flags=re.IGNORECASE)
+    cleaned = _TRAILING_VARIANT_RE.sub("", stem)
     if cleaned and cleaned != stem:
         aliases.add(cleaned)
-    aliases.add(stem.replace("-", " "))
-    aliases.add(stem.replace("_", "-"))
+    # Strip trailing parameter counts (e.g. "NemoChonk-Nano-95B-A7B" -> "NemoChonk-Nano") only when
+    # at least two alphabetic words remain so family-only names like "Qwen2.5" or "Qwen4" stay excluded.
+    short = _TRAILING_PARAMS_RE.sub("", cleaned)
+    if short and short != cleaned:
+        alpha_words = [
+            t
+            for t in re.split(r"[-_\s.]+", short)
+            if re.search(r"[A-Za-z]", t) and not _VERSION_TOKEN_RE.fullmatch(t)
+        ]
+        if len(alpha_words) >= 2:
+            aliases.add(short)
+    for base in list(aliases):
+        aliases.add(base.replace("-", " "))
+        aliases.add(base.replace("_", "-"))
     return sorted(a for a in aliases if a)
 
 

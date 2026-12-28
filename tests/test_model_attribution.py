@@ -256,3 +256,29 @@ def test_prose_naming_another_project_does_not_take_the_page_engine() -> None:
     )
     entries = extract_from_document(doc, _qwen38_27b(), cfg, source_id=1)
     assert [e.engine for e in entries] == [EngineName.OTHER]
+
+
+def test_crucible_readme_matches_nemochonk_nano_via_generated_aliases() -> None:
+    from modelinfo.hf_profiler import _generate_aliases
+
+    aliases = _generate_aliases("mistralai/NemoChonk-Nano-95B-A7B-Preview")
+    assert "NemoChonk Nano" in aliases
+    assert "NemoChonk-Nano" in aliases
+    # Family-only names must stay excluded when stripping trailing parameter counts.
+    assert "Qwen2.5" not in _generate_aliases("Qwen/Qwen2.5-32B-Instruct")
+    assert "Qwen4" not in _generate_aliases("Qwen/Qwen4-35B-A3B")
+
+    model = _nemochonk().model_copy(update={"aliases": aliases})
+    doc = CollectedDocument(
+        url="https://github.com/jaedync/crucible-strix-halo/blob/main/README.md",
+        source_type=SourceType.GITHUB,
+        source_trust_tier=SourceTrustTier.OFFICIAL_ENGINE,
+        text=(FIXTURES / "crucible_readme_excerpt.md").read_text(encoding="utf-8"),
+    )
+    entries = extract_from_document(doc, model, _heuristic_cfg(), source_id=1)
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry.engine == EngineName.CRUCIBLE
+    assert entry.prefill_tok_s == 3472.0
+    assert entry.decode_tok_s_single == 91.6
+    assert entry.context_length is None

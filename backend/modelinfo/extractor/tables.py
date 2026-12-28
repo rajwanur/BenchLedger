@@ -19,6 +19,7 @@ from modelinfo.extractor.patterns import (
     document_mentions_model,
     infer_engine_from_url,
     infer_hardware_from_url,
+    model_aliases,
     parse_first_float,
     parse_speed_cell,
     row_names_other_project,
@@ -148,7 +149,7 @@ def _row_to_entry(
     raw_row = row.get("__raw_row__") or " | ".join(f"{k}: {v}" for k, v in row.items() if k != "__raw_row__")
     model_col = _find_col(row, ("model", "name", "weights"))
     if not assume_model_match and model_col:
-        aliases = [a.lower() for a in (model.aliases or [model.display_name]) if len(a) >= 3]
+        aliases = model_aliases(model)
         if aliases and not any(a in model_col.lower() or a in raw_row.lower() for a in aliases):
             return None
 
