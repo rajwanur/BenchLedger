@@ -139,3 +139,46 @@ def test_profile_model_discovers_quants_and_dflash_draft() -> None:
     assert any(a.quantization == "UD-Q4_K_XL" and a.disk_size_gb == 18.0 for a in result.artifacts)
     assert any(a.artifact_type == ArtifactType.MMPROJ for a in result.artifacts)
     assert any(a.artifact_type == ArtifactType.SPEC_DRAFT and "DFlash2" in a.hf_repo_id for a in result.artifacts)
+
+
+@respx.mock
+def test_resolve_repo_id_picks_canonical_base_over_unsloth_gguf() -> None:
+    respx.get("https://huggingface.co/api/models").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "unsloth/Inkling-2-Mini-GGUF",
+                    "downloads": 9_000_000,
+                    "tags": ["gguf", "base_model:quantized:thinkingmachines/Inkling-2-Mini"],
+                },
+                {
+                    "id": "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
+                    "downloads": 6_000_000,
+                    "tags": ["gguf", "base_model:thinkingmachines/Inkling-2-Mini"],
+                },
+                {
+                    "id": "thinkingmachines/Inkling-2-Mini",
+                    "downloads": 500_000,
+                    "tags": ["safetensors", "license:apache-2.0"],
+                },
+            ],
+        )
+    )
+    with HFProfiler() as profiler:
+        assert profiler.resolve_repo_id("inkling 2 mini") == "thinkingmachines/Inkling-2-Mini"
+
+
+def test_group_gguf_classifies_dspark_and_imatrix_as_auxiliary() -> None:
+    siblings = [
+        {"rfilename": "dspark-Inkling-2-Mini-Q8_0.gguf", "size": int(0.47 * GIB)},
+        {"rfilename": "imatrix.gguf", "size": int(0.08 * GIB)},
+        {"rfilename": "mmproj-Inkling-2-Mini-BF16.gguf", "size": int(0.60 * GIB)},
+        {"rfilename": "Inkling-2-Mini-UD-Q4_K_XL.gguf", "size": 17 * GIB},
+    ]
+    artifacts = group_gguf_shards("unsloth/Inkling-2-Mini-GGUF", siblings, quantizer="unsloth")
+    by_name = {a.filename: a for a in artifacts}
+    assert by_name["dspark-Inkling-2-Mini-Q8_0.gguf"].artifact_type == ArtifactType.SPEC_DRAFT
+    assert by_name["imatrix.gguf"].artifact_type == ArtifactType.OTHER
+    assert by_name["mmproj-Inkling-2-Mini-BF16.gguf"].artifact_type == ArtifactType.MMPROJ
+    assert by_name["Inkling-2-Mini-UD-Q4_K_XL.gguf"].artifact_type == ArtifactType.WEIGHTS

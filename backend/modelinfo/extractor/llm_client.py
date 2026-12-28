@@ -3,9 +3,19 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from modelinfo.config import AppSettings
+from modelinfo.extractor.patterns import (
+    clean_quant_label,
+    detect_backend,
+    detect_context_len,
+    detect_engine,
+    detect_memory_mode,
+    detect_os,
+    detect_spec_decoding,
+)
 from modelinfo.extractor.prompts import SYSTEM_PROMPT, build_user_prompt
 from modelinfo.models import (
     BackendType,
@@ -28,6 +38,43 @@ def _safe_enum(enum_cls: Any, val: Any, default: Any) -> Any:
         return enum_cls(str(val).lower().strip())
     except ValueError:
         return default
+
+
+def _parse_context(val: Any) -> int | None:
+    if val is None:
+        return None
+    if isinstance(val, (int, float)):
+        v = int(val)
+        return v if v > 0 else None
+    text = str(val).strip()
+    m_match = re.search(r"(\d+(?:\.\d+)?)\s*M\b", text, re.I)
+    if m_match:
+        return int(float(m_match.group(1)) * 1024 * 1024)
+    return detect_context_len(text)
+
+
+def _safe_float(val: Any) -> float | None:
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        return float(val)
+    match = re.search(r"(\d+(?:\.\d+)?)", str(val).replace(",", ""))
+    return float(match.group(1)) if match else None
+
+
+def _safe_int(val: Any) -> int | None:
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        return int(val)
+    match = re.search(r"(\d+)", str(val).replace(",", ""))
+    return int(match.group(1)) if match else None
+
+
+def _strip_code_fences(raw: str) -> str:
+    text = raw.strip()
+    match = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, flags=re.S | re.I)
+    return match.group(1).strip() if match else text
 
 
 class LLMExtractor:
@@ -55,7 +102,7 @@ class LLMExtractor:
         source_id: int | None = None,
         published_at: str | None = None,
     ) -> list[BenchmarkEntry]:
-        if not self.enabled:
+        if not self.enabled or not text.strip():
             return []
         try:
             from openai import OpenAI
@@ -65,6 +112,7 @@ class LLMExtractor:
         client = OpenAI(
             api_key=self.settings.llm_api_key or "local-no-key",
             base_url=self.settings.llm_base_url or None,
+            timeout=60.0,
         )
         try:
             resp = client.chat.completions.create(
@@ -73,10 +121,15 @@ class LLMExtractor:
                 response_format={"type": "json_object"},
                 messages=[
                     {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": build_user_prompt(model.display_name, model.aliases, text)},
+                    {
+                        "role": "user",
+                        "content": build_user_prompt(
+                            model.display_name, model.aliases, text, source_url=source_url
+                        ),
+                    },
                 ],
             )
-            content = resp.choices[0].message.content or "{}"
+            content = _strip_code_fences(resp.choices[0].message.content or "{}")
             payload = json.loads(content)
         except Exception:
             return []
@@ -89,29 +142,61 @@ class LLMExtractor:
             quote = str(item.get("evidence_quote") or "").strip()
             if not quote:
                 continue
+
+            raw_engine = str(item.get("engine") or "")
+            engine = _safe_enum(EngineName, raw_engine, EngineName.OTHER)
+            if engine == EngineName.OTHER and raw_engine:
+                engine = detect_engine(raw_engine)
+
+            raw_backend = str(item.get("backend") or "")
+            backend = _safe_enum(BackendType, raw_backend, BackendType.UNKNOWN)
+            if backend == BackendType.UNKNOWN and raw_backend:
+                backend = detect_backend(raw_backend)
+
+            raw_os = str(item.get("os") or "")
+            os_type = _safe_enum(OSType, raw_os, OSType.UNKNOWN)
+            if os_type == OSType.UNKNOWN and raw_os:
+                os_type = detect_os(raw_os)
+
+            raw_mem = str(item.get("memory_mode") or "")
+            mem_mode = _safe_enum(MemoryMode, raw_mem, MemoryMode.UNKNOWN)
+            if mem_mode == MemoryMode.UNKNOWN and raw_mem:
+                if "unified" in raw_mem.lower():
+                    mem_mode = MemoryMode.FULL_UNIFIED_RAM
+                else:
+                    mem_mode = detect_memory_mode(raw_mem)
+
+            raw_spec = str(item.get("spec_decoding_method") or "")
+            spec = _safe_enum(SpecDecodingMethod, raw_spec, SpecDecodingMethod.UNKNOWN)
+            if spec == SpecDecodingMethod.UNKNOWN and raw_spec:
+                spec = detect_spec_decoding(raw_spec)
+
+            conc = _safe_int(item.get("concurrency"))
             try:
                 out.append(
                     BenchmarkEntry(
                         model_id=model.id,
                         hardware_match=_safe_enum(HardwareMatch, item.get("hardware_match"), HardwareMatch.UNKNOWN),
-                        node_count=max(1, int(item.get("node_count") or 1)),
-                        memory_mode=_safe_enum(MemoryMode, item.get("memory_mode"), MemoryMode.UNKNOWN),
-                        storage_note=item.get("storage_note"),
-                        os=_safe_enum(OSType, item.get("os"), OSType.UNKNOWN),
-                        engine=_safe_enum(EngineName, item.get("engine"), EngineName.OTHER),
-                        backend=_safe_enum(BackendType, item.get("backend"), BackendType.UNKNOWN),
-                        engine_version=item.get("engine_version"),
-                        quantization=item.get("quantization"),
-                        context_length=item.get("context_length"),
-                        spec_decoding_method=_safe_enum(SpecDecodingMethod, item.get("spec_decoding_method"), SpecDecodingMethod.UNKNOWN),
-                        draft_model_repo=item.get("draft_model_repo"),
-                        concurrency=item.get("concurrency"),
-                        prefill_tok_s=item.get("prefill_tok_s"),
-                        decode_tok_s_single=item.get("decode_tok_s_single"),
-                        decode_tok_s_total=item.get("decode_tok_s_total"),
-                        disk_size_gb=item.get("disk_size_gb"),
-                        memory_used_gb=item.get("memory_used_gb"),
-                        cli_or_config_snippet=item.get("cli_or_config_snippet"),
+                        node_count=max(1, _safe_int(item.get("node_count")) or 1),
+                        memory_mode=mem_mode,
+                        storage_note=item.get("storage_note") if isinstance(item.get("storage_note"), str) else None,
+                        os=os_type,
+                        os_detail=raw_os if raw_os and raw_os.lower() != "unknown" else None,
+                        driver_rocm_vulkan_version=raw_backend if raw_backend and raw_backend.lower() != "unknown" else None,
+                        engine=engine,
+                        backend=backend,
+                        engine_version=str(item["engine_version"]) if item.get("engine_version") else None,
+                        quantization=clean_quant_label(str(item["quantization"]) if item.get("quantization") else None),
+                        context_length=_parse_context(item.get("context_length")),
+                        spec_decoding_method=spec,
+                        draft_model_repo=str(item["draft_model_repo"]) if item.get("draft_model_repo") else None,
+                        concurrency=conc if conc and conc >= 1 else None,
+                        prefill_tok_s=_safe_float(item.get("prefill_tok_s")),
+                        decode_tok_s_single=_safe_float(item.get("decode_tok_s_single")),
+                        decode_tok_s_total=_safe_float(item.get("decode_tok_s_total")),
+                        disk_size_gb=_safe_float(item.get("disk_size_gb")),
+                        memory_used_gb=_safe_float(item.get("memory_used_gb")),
+                        cli_or_config_snippet=str(item["cli_or_config_snippet"]) if item.get("cli_or_config_snippet") else None,
                         record_kind=RecordKind.MEASURED,
                         source_id=source_id,
                         source_url=source_url,

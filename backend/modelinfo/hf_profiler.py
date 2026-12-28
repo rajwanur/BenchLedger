@@ -16,12 +16,20 @@ HF_API_BASE = "https://huggingface.co"
 _QUANT_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"\b(UD-IQ\d_[A-Z0-9]+|UD-Q\d_K(?:_[A-Z0-9]+)?)\b", re.IGNORECASE),
     re.compile(r"\b(IQ\d_[A-Z0-9]+|Q\d_K(?:_[A-Z0-9]+)?|Q\d_[01])\b", re.IGNORECASE),
-    re.compile(r"\b(MXFP4|NVFP4|FP8|BF16|FP16|F16|F32|AWQ|GPTQ|EXL2)\b", re.IGNORECASE),
+    re.compile(r"\b(MXFP4|NVFP4|FP8|BF16|FP16|F16|F32|AWQ|GPTQ|EXL[23])\b", re.IGNORECASE),
 ]
 
 _SHARD_RE = re.compile(r"^(?P<base>.+)-(?P<idx>\d{5})-of-(?P<total>\d{5})\.(?P<ext>gguf|safetensors)$", re.IGNORECASE)
 _MOE_NAME_RE = re.compile(r"(?P<total>\d+(?:\.\d+)?)\s*B[-_\s]*A(?P<active>\d+(?:\.\d+)?)\s*B", re.IGNORECASE)
 _PARAMS_NAME_RE = re.compile(r"(?<![A-Za-z0-9])(?P<total>\d+(?:\.\d+)?)\s*B(?![A-Za-z0-9])", re.IGNORECASE)
+
+_REPACK_NAME_RE = re.compile(
+    r"[-_](?:gguf|mlx(?:-\d+bit)?|awq|gptq|exl[23]|fp8|fp4|nvfp4|mxfp4|bnb|uncensored|unbound|abliterated|cyber|heretic)(?:[-_]|$)",
+    re.IGNORECASE,
+)
+_MMPROJ_KEYWORDS = ("mmproj", "vision", "projector", "clip")
+_DRAFT_KEYWORDS = ("dspark", "dflash", "eagle", "draft", "mtp")
+_AUX_KEYWORDS = ("imatrix", "tokenizer", "vocab")
 
 
 class HFProfileResult(BaseModel):
@@ -36,6 +44,48 @@ def parse_quant_label(name: str) -> str | None:
         match = pattern.search(name)
         if match:
             return match.group(1).upper()
+    return None
+
+
+def _is_quant_or_repack(repo_id: str, tags: list[str]) -> bool:
+    stem = repo_id.split("/")[-1]
+    if _REPACK_NAME_RE.search(stem):
+        return True
+    tags_lower = {t.lower() for t in tags}
+    if "gguf" in tags_lower:
+        return True
+    if any(t.startswith("base_model:quantized:") for t in tags_lower):
+        return True
+    return False
+
+
+def _extract_base_model_from_tags(tags: list[str]) -> str | None:
+    quant_bases: list[str] = []
+    other_bases: list[str] = []
+    for tag in tags:
+        low = tag.lower()
+        if low.startswith("base_model:quantized:"):
+            quant_bases.append(tag.split("base_model:quantized:", 1)[1].strip())
+        elif low.startswith("base_model:") and tag.count(":") == 1:
+            other_bases.append(tag.split("base_model:", 1)[1].strip())
+    for candidate in quant_bases:
+        if "/" in candidate:
+            return candidate
+    for candidate in other_bases:
+        if "/" in candidate and not candidate.lower().endswith("-base"):
+            return candidate
+    return None
+
+
+def _classify_gguf_filename(rfilename: str) -> ArtifactType | None:
+    """Return auxiliary artifact type if filename is NOT main model weights."""
+    lower = rfilename.lower()
+    if any(kw in lower for kw in _MMPROJ_KEYWORDS):
+        return ArtifactType.MMPROJ
+    if any(kw in lower for kw in _DRAFT_KEYWORDS):
+        return ArtifactType.SPEC_DRAFT
+    if any(kw in lower for kw in _AUX_KEYWORDS):
+        return ArtifactType.OTHER
     return None
 
 
@@ -65,7 +115,7 @@ def group_gguf_shards(
     siblings: list[dict[str, Any]],
     quantizer: str | None = None,
 ) -> list[ModelArtifact]:
-    """Group multi-shard GGUF files into single ModelArtifact entries and detect mmproj."""
+    """Group multi-shard GGUF files into single ModelArtifact entries and classify auxiliary files."""
     artifacts: list[ModelArtifact] = []
     shard_groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
 
@@ -73,15 +123,15 @@ def group_gguf_shards(
         rfilename = sib.get("rfilename", "")
         if not rfilename.lower().endswith(".gguf"):
             continue
-        lower = rfilename.lower()
-        if "mmproj" in lower:
+        aux_type = _classify_gguf_filename(rfilename)
+        if aux_type is not None:
             size_gb = round(_file_size_bytes(sib) / (1024**3), 2)
             artifacts.append(
                 ModelArtifact(
                     hf_repo_id=repo_id,
                     filename=rfilename,
                     filenames=[rfilename],
-                    artifact_type=ArtifactType.MMPROJ,
+                    artifact_type=aux_type,
                     quantization=parse_quant_label(rfilename),
                     quantizer=quantizer,
                     format="gguf",
@@ -168,8 +218,9 @@ def _extract_safetensors_artifact(
 
 def _generate_aliases(repo_id: str) -> list[str]:
     stem = repo_id.split("/")[-1]
+    stem = re.sub(r"[-_](GGUF|EXL3|EXL2|AWQ|GPTQ|MLX.*)$", "", stem, flags=re.IGNORECASE)
     aliases = {stem}
-    cleaned = re.sub(r"[-_](Instruct|Chat|Base|It|Preview|FP8|BF16|GGUF)$", "", stem, flags=re.IGNORECASE)
+    cleaned = re.sub(r"[-_](Instruct|Chat|Base|It|Preview|FP8|BF16)$", "", stem, flags=re.IGNORECASE)
     if cleaned and cleaned != stem:
         aliases.add(cleaned)
     aliases.add(stem.replace("-", " "))
@@ -184,7 +235,6 @@ def parse_model_config(
 ) -> ModelRecord:
     """Build a ModelRecord from Hugging Face API metadata and config.json."""
     cfg = config_json or {}
-    # Some multimodal configs nest language parameters under text_config
     text_cfg = cfg.get("text_config") if isinstance(cfg.get("text_config"), dict) else cfg
     stem = repo_id.split("/")[-1]
 
@@ -224,7 +274,6 @@ def parse_model_config(
             and isinstance(experts_per_tok, int)
             and num_experts > 0
         ):
-            # Conservative approximation noting shared/embedding layers stay active
             routed_frac = experts_per_tok / num_experts
             active_params_b = round(total_params_b * min(1.0, routed_frac + 0.05), 2)
     elif architecture == ModelArchitecture.DENSE:
@@ -267,7 +316,7 @@ def parse_model_config(
 
     return ModelRecord(
         hf_repo_id=repo_id,
-        display_name=stem,
+        display_name=re.sub(r"[-_]GGUF$", "", stem, flags=re.IGNORECASE),
         aliases=_generate_aliases(repo_id),
         architecture=architecture,
         total_params_b=total_params_b,
@@ -281,6 +330,10 @@ def parse_model_config(
         release_date=release_date,
         license=str(license_name) if license_name else None,
     )
+
+
+def _norm_tokens(text: str) -> set[str]:
+    return {t for t in re.split(r"[^a-z0-9]+", text.lower()) if t}
 
 
 class HFProfiler:
@@ -314,12 +367,37 @@ class HFProfiler:
             return cleaned
         resp = self.client.get(
             f"{HF_API_BASE}/api/models",
-            params={"search": cleaned, "limit": 5, "sort": "downloads", "direction": -1},
+            params={"search": cleaned, "limit": 15, "sort": "downloads", "direction": -1},
         )
         resp.raise_for_status()
         results = resp.json()
         if not results:
             raise ValueError(f"No Hugging Face model found matching '{query}'.")
+
+        q_tokens = _norm_tokens(cleaned)
+        # 1. Prefer a canonical non-quant/non-repack repo whose stem matches query tokens
+        for item in results:
+            rid = str(item.get("id") or "")
+            tags = item.get("tags") or []
+            if not rid or _is_quant_or_repack(rid, tags):
+                continue
+            stem_tokens = _norm_tokens(rid.split("/")[-1])
+            if q_tokens and q_tokens <= stem_tokens:
+                return rid
+
+        # 2. Otherwise follow base_model:quantized:<canonical> tag from the top hit
+        for item in results:
+            tags = item.get("tags") or []
+            base_id = _extract_base_model_from_tags(tags)
+            if base_id:
+                return base_id
+
+        # 3. Fallback to highest-download non-repack hit, else top hit
+        for item in results:
+            rid = str(item.get("id") or "")
+            tags = item.get("tags") or []
+            if rid and not _is_quant_or_repack(rid, tags):
+                return rid
         return str(results[0]["id"])
 
     def _fetch_repo_meta(self, repo_id: str) -> dict[str, Any]:
@@ -380,7 +458,7 @@ class HFProfiler:
                 artifacts.append(base_st)
 
         # Discover community quant repos
-        stem = repo_id.split("/")[-1]
+        stem = re.sub(r"[-_]GGUF$", "", repo_id.split("/")[-1], flags=re.IGNORECASE)
         preferred_quantizers = {q.lower() for q in (quantizers or [])}
         seen_repos = {repo_id.lower()}
 
@@ -442,5 +520,12 @@ class HFProfiler:
                             artifacts.append(s_st)
                 except httpx.HTTPError as exc:
                     warnings.append(f"Skipped draft repo {sid}: {exc}")
+
+        # Physics sanity floor: never classify tiny helper files as model weights
+        if model.total_params_b and model.total_params_b > 0:
+            min_weight_gb = max(0.8, model.total_params_b * 0.12)
+            for art in artifacts:
+                if art.artifact_type in (ArtifactType.WEIGHTS, ArtifactType.SHARD) and art.disk_size_gb < min_weight_gb:
+                    art.artifact_type = ArtifactType.OTHER
 
         return HFProfileResult(model=model, artifacts=artifacts, warnings=warnings)

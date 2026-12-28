@@ -257,7 +257,7 @@ class RedditCollector:
         # 2. Discover new threads via SearchProvider (SearXNG)
         if self.search_provider is not None:
             model_term = model.display_name
-            discovered_urls: list[str] = []
+            discovered: list[tuple[str, str, str, str | None]] = []
             for sub in reddit_cfg.primary_subreddits:
                 queries_run += 1
                 try:
@@ -272,9 +272,9 @@ class RedditCollector:
                     norm = hit.url.rstrip("/").lower()
                     if "reddit.com/r/" in norm and "/comments/" in norm and norm not in seen_urls:
                         seen_urls.add(norm)
-                        discovered_urls.append(hit.url)
+                        discovered.append((hit.url, hit.title, hit.snippet, hit.published_at))
 
-            for url in discovered_urls[:max_discovered]:
+            for url, hit_title, hit_snippet, hit_pub in discovered[:max_discovered]:
                 doc, warn = self._fetch_thread(
                     url,
                     trust_tier=SourceTrustTier.COMMUNITY_MEASURED,
@@ -284,5 +284,18 @@ class RedditCollector:
                     warnings.append(warn)
                 if doc:
                     docs.append(doc)
+                elif hit_snippet or hit_title:
+                    # Retain SearXNG snippet when Reddit blocks direct thread fetches
+                    docs.append(
+                        CollectedDocument(
+                            url=url,
+                            source_type=SourceType.REDDIT,
+                            source_trust_tier=SourceTrustTier.COMMUNITY_MEASURED,
+                            title=hit_title,
+                            published_at=hit_pub,
+                            text=f"# {hit_title}\n\n{hit_snippet}".strip(),
+                            metadata={"via": "searxng_snippet_fallback"},
+                        )
+                    )
 
         return docs, warnings, queries_run

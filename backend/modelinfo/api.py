@@ -18,12 +18,17 @@ from modelinfo.collectors.manual import ingest_manual_evidence
 from modelinfo.config import load_runtime_config
 from modelinfo.db import Database
 from modelinfo.hf_profiler import HFProfiler
-from modelinfo.models import utc_now
+from modelinfo.models import ArtifactType, utc_now
 from modelinfo.physics import evaluate_quant_fit
 from modelinfo.pipeline import research_model
 from modelinfo.reporting.analyzer import analyze_model
 from modelinfo.reporting.manifest import build_manifest
-from modelinfo.reporting.markdown import deduplicate_quant_artifacts, render_comparison_report, render_model_report
+from modelinfo.reporting.markdown import (
+    deduplicate_quant_artifacts,
+    match_best_benchmark_for_quant,
+    render_comparison_report,
+    render_model_report,
+)
 from modelinfo.search import build_search_provider
 
 
@@ -114,9 +119,32 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Model not found")
         artifacts = db.get_model_artifacts(model_id)
         benchmarks = db.get_benchmarks_for_model(model_id)
-        dedup_arts = deduplicate_quant_artifacts(artifacts)
-        quant_fits = [evaluate_quant_fit(model, a, cfg.hardware).model_dump() for a in dedup_arts]
+        dedup_arts = deduplicate_quant_artifacts(artifacts, model=model)
         verdict, differences = analyze_model(model, benchmarks, cfg.hardware)
+        quant_fits = []
+        for a in dedup_arts:
+            est = evaluate_quant_fit(model, a, cfg.hardware).model_dump()
+            matched = match_best_benchmark_for_quant(est["quantization"], verdict.single_node_ram_entries)
+            est["best_measured_tg"] = matched.decode_tok_s_single if matched else None
+            est["best_measured_pp"] = matched.prefill_tok_s if matched else None
+            est["best_measured_engine"] = matched.engine.value if matched else None
+            est["best_measured_url"] = matched.source_url if matched else None
+            quant_fits.append(est)
+
+        companion_artifacts = [
+            a.model_dump()
+            for a in artifacts
+            if a.artifact_type in (ArtifactType.MMPROJ, ArtifactType.SPEC_DRAFT)
+        ]
+        # Deduplicate companion artifacts by (repo, filename)
+        seen_comp = set()
+        dedup_companions = []
+        for c in companion_artifacts:
+            key = (c["hf_repo_id"], c["filename"])
+            if key not in seen_comp:
+                seen_comp.add(key)
+                dedup_companions.append(c)
+
         manifests = [m.model_dump() for m in build_manifest(model, artifacts, verdict, cfg.hardware)]
 
         sources_by_url = {}
@@ -129,6 +157,7 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
         return {
             "model": model.model_dump(),
             "artifacts": [a.model_dump() for a in artifacts],
+            "companion_artifacts": dedup_companions,
             "quant_fits": quant_fits,
             "benchmarks": [b.model_dump() for b in benchmarks],
             "sources": list(sources_by_url.values()),
@@ -136,6 +165,14 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
             "differences": [d.model_dump() for d in differences],
             "manifests": manifests,
         }
+
+    @app.delete("/api/models/{model_id}")
+    def api_delete_model(model_id: int) -> dict[str, Any]:
+        _, db = _get_ctx()
+        deleted = db.delete_model(model_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Model not found")
+        return {"deleted": True, "model_id": model_id}
 
     @app.get("/api/models/{model_id}/report")
     def api_model_report(model_id: int) -> dict[str, Any]:

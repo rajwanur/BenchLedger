@@ -14,6 +14,11 @@ export const api = {
     getJson<{ model_id: number; hf_repo_id: string; markdown: string; generated_at: string }>(
       `/api/models/${id}/report`,
     ),
+  deleteModel: async (id: number) => {
+    const res = await fetch(`/api/models/${id}`, { method: 'DELETE' });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json() as Promise<{ deleted: boolean }>;
+  },
   startResearch: async (query: string, refresh = false) => {
     const res = await fetch('/api/research', {
       method: 'POST',

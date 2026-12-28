@@ -196,14 +196,15 @@ def test_manifest_includes_dflash_draft_and_storage() -> None:
 def test_render_and_save_reports(tmp_path: Path) -> None:
     cfg, model, artifacts, entries = _sample_setup()
     md = render_model_report(model, artifacts, entries, [], cfg.hardware)
-    assert "## 1. Verdict & OS Recommendation" in md
-    assert "## 2. Model Specs, Memory Fit & Storage Placement" in md
-    assert "## 3. Measured Benchmarks Comparison Matrix" in md
+    assert "## 1. Best Verified Setups (Strix Halo 128GB)" in md
+    assert "## 2. Quantizations & Measured Speeds" in md
+    assert "## 3. Measured Strix Halo Benchmarks" in md
+    assert "| Storage |" not in md
     assert "SSD-Streamed Runs" in md
     assert "Multi-Node USB4 Runs" in md
     assert "## 4. Why Numbers Differ" in md
-    assert "## 5. Exact Download, Storage & Reproduction Manifest" in md
-    assert "## 6. Verified Evidence & Sources Log" in md
+    assert "## 5. Quick Download & Launch Manifest" in md
+    assert "## 6. Verified Evidence Quotes" in md
     assert "DFlash" in md
 
     saved = save_report(tmp_path / "reports", model, md)

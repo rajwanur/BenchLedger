@@ -1,4 +1,4 @@
-"""Shared parsing helpers for engine, backend, OS, quant, spec decoding, memory mode, and numbers."""
+"""Shared parsing helpers for engine, backend, OS, quant, spec decoding, memory mode, and URL context."""
 
 from __future__ import annotations
 
@@ -30,8 +30,33 @@ ENGINE_PATTERNS: list[tuple[re.Pattern[str], EngineName]] = [
     (re.compile(r"\bkoboldcpp\b", re.I), EngineName.KOBOLDCPP),
 ]
 
+_URL_ENGINE_MAP: tuple[tuple[str, EngineName], ...] = (
+    ("crucible-strix-halo", EngineName.CRUCIBLE),
+    ("strix-halo-engine-lab", EngineName.STRIX_HALO_ENGINE_LAB),
+    ("niko1221/strata", EngineName.STRATA),
+    ("/strata/", EngineName.STRATA),
+    ("gufo-org/gufo", EngineName.GUFO),
+    ("gufo.blog", EngineName.GUFO),
+    ("ggml-org/llama.cpp", EngineName.LLAMA_CPP),
+    ("ik_llama.cpp", EngineName.IK_LLAMA_CPP),
+    ("vllm-project/vllm", EngineName.VLLM),
+    ("sgl-project/sglang", EngineName.SGLANG),
+    ("lemonade-sdk/lemonade", EngineName.LEMONADE),
+)
+
+_URL_STRIX_HALO_MARKERS: tuple[str, ...] = (
+    "crucible-strix-halo",
+    "strix-halo-engine-lab",
+    "radeon-arena.com/strix",
+    "strixhalo.wiki",
+    "strix-halo-toolboxes.com",
+    "r/strixhalo",
+    "gufo.blog",
+    "gufo-org/gufo",
+)
+
 QUANT_RE = re.compile(
-    r"\b(UD-IQ\d_[A-Z0-9]+|UD-Q\d_K(?:_[A-Z0-9]+)?|IQ\d_[A-Z0-9]+|Q\d_K(?:_[A-Z0-9]+)?|Q\d_[01]|MXFP4|NVFP4|FP8|BF16|FP16|AWQ|GPTQ|EXL2)\b",
+    r"\b(UD-IQ\d_[A-Z0-9]+|UD-Q\d_K(?:_[A-Z0-9]+)?|IQ\d_[A-Z0-9]+|Q\d_K(?:_[A-Z0-9]+)?|Q\d_[01]|Q8_XL|EXL3(?:\s+`?\d+(?:\.\d+)?`?(?:\s*(?:SAGE|bpw))?)?|SQ-\d+|MXFP4|NVFP4|FP8|BF16|FP16|AWQ|GPTQ|EXL2)\b",
     re.I,
 )
 BIT_QUANT_RE = re.compile(r"\b(2|3|4|5|6|8)[-\s]?bit\b", re.I)
@@ -40,12 +65,42 @@ NUM_RE = re.compile(r"(\d+(?:\.\d+)?)")
 CONTEXT_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*([kK])\b|\b(ctx|context)\s*[:=]?\s*(\d{3,7})\b", re.I)
 CONCURRENCY_RE = re.compile(r"\b(\d+)\s*(?:concurrent\s*)?(?:users?|reqs?|requests?|streams?|slots?)\b", re.I)
 
+_OTHER_GPU_RE = re.compile(
+    r"\brtx\s*\d{3,4}(?:\s*ti|\s*pro)?\b|\bgtx\s*\d{3,4}\b|\btesla\s*[pvta]\d+\b"
+    r"|\brx\s*[6789]\d{3}(?:\s*xt|\s*xtx)?\b|\br9700\b|\bintel\s*arc\b|\barc\s*pro\b|\bb70\b"
+    r"|\b(?:5060|5070|5080|5090|4060|4070|4080|4090|3090)(?:\s*ti)?\b|\bcuda\b|\bh100\b|\ba100\b|\bgeforce\b",
+    re.I,
+)
+_SIMILAR_UMA_RE = re.compile(
+    r"\bmac\s*studio\b|\bapple\s*silicon\b|\bm[1-5]\s*(?:pro|max|ultra)\b|\bdgx\s*spark\b",
+    re.I,
+)
+_STRIX_HALO_RE = re.compile(
+    r"\bstrix\s*halo\b|\bmax\+?\s*395\b|\bgfx1151\b|\b8060s\b",
+    re.I,
+)
+
 
 def detect_engine(text: str) -> EngineName:
     for pattern, engine in ENGINE_PATTERNS:
         if pattern.search(text):
             return engine
     return EngineName.OTHER
+
+
+def infer_engine_from_url(url: str) -> EngineName | None:
+    low = (url or "").lower()
+    for needle, engine in _URL_ENGINE_MAP:
+        if needle in low:
+            return engine
+    return None
+
+
+def infer_hardware_from_url(url: str) -> HardwareMatch | None:
+    low = (url or "").lower()
+    if any(m in low for m in _URL_STRIX_HALO_MARKERS):
+        return HardwareMatch.EXACT_STRIX_HALO
+    return None
 
 
 def detect_backend(text: str) -> BackendType:
@@ -72,11 +127,28 @@ def detect_os(text: str) -> OSType:
     return OSType.UNKNOWN
 
 
+def clean_quant_label(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    cleaned = re.sub(r"[*`\\]", "", raw).strip()
+    low = cleaned.lower()
+    if not cleaned or "truncated" in low or low in ("unknown", "none", "n/a", "—", "-"):
+        return None
+    if len(cleaned) > 24 or "," in cleaned:
+        first_part = cleaned.split(",", 1)[0].strip()
+        match = QUANT_RE.search(first_part)
+        if match:
+            return re.sub(r"[*`\\]", "", match.group(1).upper()).strip()[:24]
+        return first_part[:24] if len(first_part) <= 24 else None
+    return cleaned
+
+
 def detect_quant(text: str) -> str | None:
-    match = QUANT_RE.search(text)
+    normalized = text.replace("\\_", "_")
+    match = QUANT_RE.search(normalized)
     if match:
-        return match.group(1).upper()
-    bit_match = BIT_QUANT_RE.search(text)
+        return clean_quant_label(match.group(1).upper())
+    bit_match = BIT_QUANT_RE.search(normalized)
     if bit_match:
         return f"Q{bit_match.group(1)}"
     return None
@@ -84,7 +156,7 @@ def detect_quant(text: str) -> str | None:
 
 def detect_spec_decoding(text: str) -> SpecDecodingMethod:
     lower = text.lower()
-    if re.search(r"\bdflash[\s\-_]*2\b", lower):
+    if re.search(r"\bdflash[\s\-_]*2\b|\bdspark\b", lower):
         return SpecDecodingMethod.DFLASH2
     if re.search(r"\bdflash\b", lower):
         return SpecDecodingMethod.DFLASH
@@ -94,9 +166,9 @@ def detect_spec_decoding(text: str) -> SpecDecodingMethod:
         return SpecDecodingMethod.MTP
     if re.search(r"\bngram\b", lower):
         return SpecDecodingMethod.NGRAM
-    if re.search(r"\bdraft[-_\s]?model\b|\bspec(?:ulative)?\s+decod", lower):
+    if re.search(r"\bdraft[-_\s]?model\b|\bspec(?:ulative)?(?:\s+decod|\b)", lower):
         return SpecDecodingMethod.DRAFT_MODEL
-    if re.search(r"\bvanilla\b|\bno[-_\s]?spec\b|\bwithout[-_\s]?spec\b", lower):
+    if re.search(r"\bvanilla\b|\bno[-_\s]?spec\b|\bwithout[-_\s]?spec\b|\bplain\b", lower):
         return SpecDecodingMethod.NONE
     return SpecDecodingMethod.UNKNOWN
 
@@ -120,13 +192,14 @@ def detect_node_count(text: str) -> int:
 
 
 def detect_hardware_match(text: str) -> HardwareMatch:
+    """Detect hardware strictly — discrete GPUs and Apple/Spark override generic text."""
     lower = text.lower()
-    if re.search(r"\bstrix\s*halo\b|\bmax\+?\s*395\b|\bgfx1151\b|\b8060s\b|\b395\b", lower):
-        return HardwareMatch.EXACT_STRIX_HALO
-    if re.search(r"\bmac\s*studio\b|\bm[1234]\s*(?:max|ultra)\b|\bdgx\s*spark\b", lower):
-        return HardwareMatch.SIMILAR_UNIFIED_MEM
-    if re.search(r"\brtx\s*(?:3090|4090|5090|6000)\b|\brx\s*(?:7900|9070)\b|\bh100\b|\ba100\b", lower):
+    if _OTHER_GPU_RE.search(lower):
         return HardwareMatch.OTHER_GPU
+    if _SIMILAR_UMA_RE.search(lower):
+        return HardwareMatch.SIMILAR_UNIFIED_MEM
+    if _STRIX_HALO_RE.search(lower):
+        return HardwareMatch.EXACT_STRIX_HALO
     return HardwareMatch.UNKNOWN
 
 
@@ -166,4 +239,31 @@ def parse_first_float(text: str) -> float | None:
             return float(match.group(1))
         except ValueError:
             return None
+    return None
+
+
+def parse_speed_cell(cell: str) -> float | None:
+    """Parse a benchmark table speed cell safely (handles '662 → 1,204 (+82%)', strips quant/ctx tokens)."""
+    if not cell:
+        return None
+    target = cell
+    for arrow in ("→", "->"):
+        if arrow in target:
+            target = target.rsplit(arrow, 1)[1]
+    target = re.sub(r"\([^)]*\)", " ", target)
+    target = re.sub(r"[*`\\]", "", target)
+    target = re.sub(
+        r"\b(?:EXL[23](?:\s+\d+(?:\.\d+)?(?:\s*(?:SAGE|bpw))?)?|\d+(?:\.\d+)?\s*bpw|BF16|FP16|F16|FP8|Q\d[A-Z0-9_]*|IQ\d[A-Z0-9_]*|\d+[kKmM])\b",
+        " ",
+        target,
+        flags=re.I,
+    )
+    target = re.sub(r"[+-]?\d+(?:\.\d+)?%", " ", target)
+    for match in NUM_RE.finditer(target.replace(",", "")):
+        try:
+            val = float(match.group(1))
+        except ValueError:
+            continue
+        if 0.5 <= val <= 20000.0:
+            return val
     return None

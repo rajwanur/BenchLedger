@@ -53,8 +53,14 @@ def _giant_model() -> ModelRecord:
     )
 
 
-def test_tier1_markdown_table_extraction() -> None:
+def _heuristic_cfg():
     cfg = load_runtime_config()
+    cfg.settings = cfg.settings.model_copy(update={"extractor_mode": "heuristic_only"})
+    return cfg
+
+
+def test_tier1_markdown_table_extraction() -> None:
+    cfg = _heuristic_cfg()
     text = (FIXTURES / "reddit_strix_table.md").read_text(encoding="utf-8")
 
     doc = CollectedDocument(
@@ -88,7 +94,7 @@ def test_tier1_markdown_table_extraction() -> None:
 
 
 def test_tier2_dflash2_vs_vanilla_and_anomaly_flag() -> None:
-    cfg = load_runtime_config()
+    cfg = _heuristic_cfg()
     text = (FIXTURES / "dflash2_vs_vanilla.txt").read_text(encoding="utf-8")
     doc = CollectedDocument(
         url="https://example.com/compare",
@@ -116,7 +122,7 @@ def test_tier2_dflash2_vs_vanilla_and_anomaly_flag() -> None:
 
 
 def test_usb4_two_node_isolated() -> None:
-    cfg = load_runtime_config()
+    cfg = _heuristic_cfg()
     text = (FIXTURES / "usb4_two_node.txt").read_text(encoding="utf-8")
     doc = CollectedDocument(
         url="https://github.com/hyukudan/strix-halo-engine-lab",
@@ -180,7 +186,7 @@ def test_deduplicate_entries_merges_near_duplicates() -> None:
 
 
 def test_manual_discord_inbox_end_to_end(tmp_path: Path) -> None:
-    cfg = load_runtime_config()
+    cfg = _heuristic_cfg()
     cfg.settings = cfg.settings.model_copy(
         update={
             "modelinfo_db_path": tmp_path / "db.sqlite",
@@ -210,3 +216,79 @@ def test_manual_discord_inbox_end_to_end(tmp_path: Path) -> None:
     assert entries[0].cli_or_config_snippet is not None
     assert "crucible-server" in entries[0].cli_or_config_snippet
     assert len(db.get_benchmarks_for_model(model.id)) == 1
+
+
+def test_non_benchmark_table_and_after_arrow_speed_parsing() -> None:
+    from modelinfo.extractor.patterns import parse_speed_cell
+
+    assert parse_speed_cell("`662` → **`1,204`** (**+82%**)") == 1204.0
+    assert parse_speed_cell("BF16 / EXL3 4.09") is None
+
+    cfg = _heuristic_cfg()
+    model = ModelRecord(
+        hf_repo_id="thinkingmachines/Inkling-2-Mini",
+        display_name="Inkling-2-Mini",
+        aliases=["Inkling-2-Mini", "Inkling 2 Mini"],
+        architecture=ModelArchitecture.MOE,
+        total_params_b=26.39,
+        active_params_b=3.0,
+    )
+    mixed_md = """
+# Strata Benchmarks
+
+| Hardware | Setup Guide |
+| --- | --- |
+| AMD Radeon RX 9060 / 9070 · Windows & Linux | [AMD setup](docs/AMD_HIP.md) |
+| NVIDIA GeForce RTX 20 / 30 / 40 / 50 | [NV setup](docs/NV.md) |
+
+| Hardware | Quant | PP | TG |
+| --- | --- | --- | --- |
+| AMD Strix Halo 8060S (128 GB UMA) | IQ2_XXS | `662` → **`1,204`** (+82%) | `48.7` → **`80.7`** |
+| NVIDIA RTX 5090 (32 GB) | IQ2_XXS | `4,236` → **`3,941`** | `280.5` → **`355.0`** |
+"""
+    doc = CollectedDocument(
+        url="https://github.com/Niko1221/Strata/releases/tag/v0.2.44",
+        source_type=SourceType.GITHUB,
+        source_trust_tier=SourceTrustTier.OFFICIAL_ENGINE,
+        text=mixed_md,
+    )
+    entries = extract_from_document(doc, model, cfg, assume_model_match=True)
+    # Setup guide rows MUST be ignored; only the 2 speed rows survive
+    assert len(entries) == 2
+    strix = next(e for e in entries if e.hardware_match == HardwareMatch.EXACT_STRIX_HALO)
+    assert strix.engine == EngineName.STRATA
+    assert strix.prefill_tok_s == 1204.0
+    assert strix.decode_tok_s_single == 80.7
+    rtx = next(e for e in entries if e.hardware_match == HardwareMatch.OTHER_GPU)
+    assert rtx.decode_tok_s_single == 355.0
+
+
+def test_verifier_rejects_zero_speed_and_infers_engine_from_url() -> None:
+    cfg = load_runtime_config()
+    model = ModelRecord(
+        hf_repo_id="thinkingmachines/Inkling-2-Mini",
+        display_name="Inkling-2-Mini",
+        total_params_b=26.39,
+    )
+    raw = "Inkling-2-Mini runs great on Linux ROCm with DFlash 2"
+    zero_speed = BenchmarkEntry(
+        source_url="https://github.com/jaedync/crucible-strix-halo/blob/main/README.md",
+        evidence_quote=raw,
+        record_kind=RecordKind.MEASURED,
+    )
+    assert verify_entry(zero_speed, raw, model, cfg.hardware) is None
+
+    raw2 = "Inkling-2-Mini DFlash2 92.1 tok/s prefill 1025"
+    good = BenchmarkEntry(
+        source_url="https://github.com/jaedync/crucible-strix-halo/blob/main/README.md",
+        evidence_quote=raw2,
+        prefill_tok_s=1025.0,
+        decode_tok_s_single=92.1,
+        quantization="UD- (truncated in source)",
+        record_kind=RecordKind.MEASURED,
+    )
+    checked = verify_entry(good, raw2, model, cfg.hardware)
+    assert checked is not None
+    assert checked.engine == EngineName.CRUCIBLE
+    assert checked.hardware_match == HardwareMatch.EXACT_STRIX_HALO
+    assert checked.quantization is None

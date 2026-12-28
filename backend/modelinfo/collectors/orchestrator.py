@@ -12,6 +12,7 @@ from modelinfo.collectors.feeds import FeedsCollector
 from modelinfo.collectors.github import GitHubCollector
 from modelinfo.collectors.reddit import RedditCollector
 from modelinfo.collectors.strix_hubs import StrixHubsCollector
+from modelinfo.collectors.webpage import WebPageFetcher, extract_clean_text
 from modelinfo.config import RuntimeConfig
 from modelinfo.db import Database
 from modelinfo.models import ModelRecord, SourceRecord, SourceTrustTier, SourceType
@@ -63,11 +64,13 @@ def collect_for_model(
     providers_status: dict[str, Any] = {}
     queries_executed = 0
 
-    # 1. Search healthcheck + query pack discovery
+    # 1. Search healthcheck + query pack discovery (fetch real page text for top hits)
     search_health = provider.healthcheck()
     providers_status["search"] = search_health.model_dump()
     if search_health.ok:
+        page_fetcher = WebPageFetcher(cache=cache)
         seen_web_urls: set[str] = set()
+        fetched_pages = 0
         for template in cfg.sources.query_packs:
             query = template.format(model=model.display_name)
             queries_executed += 1
@@ -77,6 +80,19 @@ def collect_for_model(
                     if hit.url in seen_web_urls or "reddit.com" in hit.url.lower():
                         continue
                     seen_web_urls.add(hit.url)
+                    text = f"{hit.title}\n{hit.snippet}".strip()
+                    cache_path: str | None = None
+                    content_hash: str | None = None
+                    skip_ext = hit.url.lower().endswith((".pdf", ".mp4", ".png", ".jpg", ".zip"))
+                    if fetched_pages < 6 and not skip_ext and "youtube.com" not in hit.url.lower():
+                        try:
+                            html, cache_path, content_hash = page_fetcher.fetch_html(hit.url, refresh=refresh)
+                            _, cleaned = extract_clean_text(html, url=hit.url)
+                            if len(cleaned) > 120:
+                                text = cleaned[:15000]
+                                fetched_pages += 1
+                        except Exception:
+                            pass
                     all_docs.append(
                         CollectedDocument(
                             url=hit.url,
@@ -84,7 +100,9 @@ def collect_for_model(
                             source_trust_tier=SourceTrustTier.COMMUNITY_MEASURED,
                             title=hit.title,
                             published_at=hit.published_at,
-                            text=f"{hit.title}\n{hit.snippet}".strip(),
+                            text=text,
+                            raw_cache_path=cache_path,
+                            content_hash=content_hash,
                             metadata={"query": query, "search_engine": hit.engine},
                         )
                     )

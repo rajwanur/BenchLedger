@@ -8,6 +8,12 @@ from modelinfo.collectors.base import CollectedDocument
 from modelinfo.config import HardwareProfile, RuntimeConfig
 from modelinfo.extractor.heuristic import extract_heuristic
 from modelinfo.extractor.llm_client import LLMExtractor
+from modelinfo.extractor.patterns import (
+    clean_quant_label,
+    detect_hardware_match,
+    infer_engine_from_url,
+    infer_hardware_from_url,
+)
 from modelinfo.extractor.tables import extract_from_markdown_tables, extract_from_structured_tables
 from modelinfo.models import (
     BackendType,
@@ -83,9 +89,12 @@ def verify_entry(
     profile: HardwareProfile,
     require_quote_in_text: bool = True,
 ) -> BenchmarkEntry | None:
-    """Validate verbatim quote & reported speed numbers, attach physics flag and confidence."""
+    """Validate verbatim quote & reported speed numbers, attach URL context, physics flag, and confidence."""
     if not entry.evidence_quote or not entry.evidence_quote.strip():
         return None
+    if entry.prefill_tok_s is None and entry.decode_tok_s_single is None and entry.decode_tok_s_total is None:
+        return None
+
     if require_quote_in_text and _norm_ws(entry.evidence_quote) not in _norm_ws(raw_text):
         return None
     if not _number_in_quote(entry.decode_tok_s_single, entry.evidence_quote):
@@ -95,8 +104,40 @@ def verify_entry(
     if not _number_in_quote(entry.prefill_tok_s, entry.evidence_quote):
         return None
 
-    flag = check_benchmark_physics(entry, model, profile)
-    updated = entry.model_copy(update={"physics_flag": flag})
+    cleaned_quant = clean_quant_label(entry.quantization)
+
+    engine = entry.engine
+    if engine == EngineName.OTHER and entry.source_url:
+        engine = infer_engine_from_url(entry.source_url) or engine
+
+    hw_from_quote = detect_hardware_match(entry.evidence_quote)
+    hw_match = entry.hardware_match
+    if hw_from_quote in (HardwareMatch.OTHER_GPU, HardwareMatch.SIMILAR_UNIFIED_MEM):
+        hw_match = hw_from_quote
+    elif hw_match == HardwareMatch.UNKNOWN:
+        if hw_from_quote != HardwareMatch.UNKNOWN:
+            hw_match = hw_from_quote
+        elif entry.source_url:
+            hw_match = infer_hardware_from_url(entry.source_url) or hw_match
+
+    # Reject obvious PP-as-TG mixups on Strix Halo (> 500 tok/s single-user decode for >10B models)
+    if (
+        hw_match == HardwareMatch.EXACT_STRIX_HALO
+        and entry.decode_tok_s_single is not None
+        and entry.decode_tok_s_single > 500.0
+        and (model.total_params_b or 0.0) > 10.0
+    ):
+        return None
+
+    normalized = entry.model_copy(
+        update={
+            "engine": engine,
+            "hardware_match": hw_match,
+            "quantization": cleaned_quant,
+        }
+    )
+    flag = check_benchmark_physics(normalized, model, profile)
+    updated = normalized.model_copy(update={"physics_flag": flag})
     updated = updated.model_copy(update={"confidence_score": compute_confidence(updated)})
     return updated
 
@@ -156,17 +197,16 @@ def extract_from_document(
     llm_extractor: LLMExtractor | None = None,
     assume_model_match: bool = False,
 ) -> list[BenchmarkEntry]:
-    """Run Tier 1 deterministic tables + Tier 2 (LLM if enabled, else heuristic) + verification."""
-    drafts: list[BenchmarkEntry] = []
+    """Prefer verified LLM extraction when enabled; fall back to Tier 1 tables + Tier 2 heuristic."""
     raw_blob = doc.text
+    structured_drafts: list[BenchmarkEntry] = []
 
-    # Tier 1a: Structured HTML tables from Strix Halo hubs
     if doc.tables:
         table_rows_text = "\n".join(
             " | ".join(f"{k}: {v}" for k, v in r.items()) for r in doc.tables
         )
         raw_blob = f"{doc.text}\n{table_rows_text}"
-        drafts.extend(
+        structured_drafts.extend(
             extract_from_structured_tables(
                 doc.tables,
                 model=model,
@@ -179,8 +219,34 @@ def extract_from_document(
             )
         )
 
-    # Tier 1b: Markdown tables
-    drafts.extend(
+    extractor = llm_extractor if llm_extractor is not None else LLMExtractor(cfg.settings)
+    llm_verified: list[BenchmarkEntry] = []
+    aliases = [a.lower() for a in (model.aliases or [model.display_name]) if len(a) >= 3]
+    doc_mentions_model = assume_model_match or any(a in raw_blob.lower() for a in aliases)
+    if extractor.enabled and doc_mentions_model:
+        llm_drafts = extractor.extract(
+            doc.text,
+            model=model,
+            source_url=doc.url,
+            trust_tier=doc.source_trust_tier,
+            source_id=source_id,
+            published_at=doc.published_at,
+        )
+        for draft in llm_drafts:
+            checked = verify_entry(draft, raw_blob, model, cfg.hardware)
+            if checked is not None:
+                llm_verified.append(checked)
+
+    if llm_verified:
+        verified_tables = [
+            c
+            for d in structured_drafts
+            if (c := verify_entry(d, raw_blob, model, cfg.hardware)) is not None
+        ]
+        return deduplicate_entries(verified_tables + llm_verified)
+
+    fallback_drafts: list[BenchmarkEntry] = list(structured_drafts)
+    fallback_drafts.extend(
         extract_from_markdown_tables(
             doc.text,
             model=model,
@@ -191,36 +257,21 @@ def extract_from_document(
             assume_model_match=assume_model_match,
         )
     )
-
-    # Tier 2: Optional LLM reader first, fallback to zero-LLM heuristic
-    extractor = llm_extractor if llm_extractor is not None else LLMExtractor(cfg.settings)
-    llm_drafts = extractor.extract(
-        doc.text,
-        model=model,
-        source_url=doc.url,
-        trust_tier=doc.source_trust_tier,
-        source_id=source_id,
-        published_at=doc.published_at,
-    )
-    if llm_drafts:
-        drafts.extend(llm_drafts)
-    else:
-        drafts.extend(
-            extract_heuristic(
-                doc.text,
-                model=model,
-                source_url=doc.url,
-                trust_tier=doc.source_trust_tier,
-                source_id=source_id,
-                published_at=doc.published_at,
-                assume_model_match=assume_model_match,
-            )
+    fallback_drafts.extend(
+        extract_heuristic(
+            doc.text,
+            model=model,
+            source_url=doc.url,
+            trust_tier=doc.source_trust_tier,
+            source_id=source_id,
+            published_at=doc.published_at,
+            assume_model_match=assume_model_match,
         )
+    )
 
-    verified: list[BenchmarkEntry] = []
-    for draft in drafts:
-        checked = verify_entry(draft, raw_blob, model, cfg.hardware)
-        if checked is not None:
-            verified.append(checked)
-
+    verified = [
+        c
+        for d in fallback_drafts
+        if (c := verify_entry(d, raw_blob, model, cfg.hardware)) is not None
+    ]
     return deduplicate_entries(verified)

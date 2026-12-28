@@ -79,29 +79,49 @@ class GitHubCollector:
         term = model.display_name
         stem_short = term.split("-")[0]
 
-        # 1. Strix-Halo-specialized repo READMEs + latest releases (high trust)
+        # 1. Strix-Halo-specialized repo READMEs (direct raw.githubusercontent.com fallback avoids 0/60 rate limits!)
         for repo in repos_cfg.strix_halo_specialized:
+            readme_text: str | None = None
+            html_url = f"https://github.com/{repo}/blob/main/README.md"
+            c_path = ""
+            c_hash = ""
             try:
                 readme_data, c_path, c_hash = self._get_json(f"{GITHUB_API}/repos/{repo}/readme", refresh=refresh)
                 if isinstance(readme_data, dict) and isinstance(readme_data.get("content"), str):
-                    decoded = base64.b64decode(readme_data["content"]).decode("utf-8", errors="replace")
-                    html_url = str(readme_data.get("html_url") or f"https://github.com/{repo}")
-                    if html_url not in seen_urls:
-                        seen_urls.add(html_url)
-                        docs.append(
-                            CollectedDocument(
-                                url=html_url,
-                                source_type=SourceType.GITHUB,
-                                source_trust_tier=SourceTrustTier.OFFICIAL_ENGINE,
-                                title=f"{repo} README",
-                                text=decoded,
-                                raw_cache_path=c_path,
-                                content_hash=c_hash,
-                                metadata={"repo": repo, "kind": "readme", "model_mentioned": stem_short.lower() in decoded.lower()},
-                            )
-                        )
-            except httpx.HTTPError as exc:
-                warnings.append(f"GitHub README failed for {repo}: {type(exc).__name__}")
+                    readme_text = base64.b64decode(readme_data["content"]).decode("utf-8", errors="replace")
+                    html_url = str(readme_data.get("html_url") or html_url)
+            except httpx.HTTPError:
+                pass
+
+            if readme_text is None:
+                raw_url = f"https://raw.githubusercontent.com/{repo}/HEAD/README.md"
+                try:
+                    cache_key = f"ghraw:{raw_url}"
+                    cached = None if refresh else self.cache.get(cache_key)
+                    if cached is not None:
+                        readme_text, c_path, c_hash = cached.body, cached.path, cached.content_hash
+                    else:
+                        r = self.client.get(raw_url)
+                        if r.status_code == 200 and r.text:
+                            saved = self.cache.set(cache_key, raw_url, r.text, content_type="text/markdown")
+                            readme_text, c_path, c_hash = saved.body, saved.path, saved.content_hash
+                except httpx.HTTPError as exc:
+                    warnings.append(f"GitHub README failed for {repo}: {type(exc).__name__}")
+
+            if readme_text and html_url not in seen_urls:
+                seen_urls.add(html_url)
+                docs.append(
+                    CollectedDocument(
+                        url=html_url,
+                        source_type=SourceType.GITHUB,
+                        source_trust_tier=SourceTrustTier.OFFICIAL_ENGINE,
+                        title=f"{repo} README",
+                        text=readme_text,
+                        raw_cache_path=c_path,
+                        content_hash=c_hash,
+                        metadata={"repo": repo, "kind": "readme", "model_mentioned": stem_short.lower() in readme_text.lower()},
+                    )
+                )
 
             try:
                 rel_data, c_path, c_hash = self._get_json(f"{GITHUB_API}/repos/{repo}/releases/latest", refresh=refresh)
@@ -174,9 +194,13 @@ class GitHubCollector:
                     r_url = str(item.get("html_url") or "")
                     if not r_url or r_url in seen_urls:
                         continue
-                    seen_urls.add(r_url)
                     desc = str(item.get("description") or "")
                     full_name = str(item.get("full_name") or kw)
+                    blob = f"{full_name} {desc}".lower()
+                    # Skip unrelated libraries (e.g. NeRF "radiance" or PureScript "halogen")
+                    if not any(m in blob for m in ("strix", "gfx1151", "llm", "inference", "rocm", "gguf")):
+                        continue
+                    seen_urls.add(r_url)
                     docs.append(
                         CollectedDocument(
                             url=r_url,

@@ -59,18 +59,6 @@ rss_feeds:
   - name: gufo_blog
     url: "https://gufo.blog/rss.xml"
     trust_tier: official_engine
-  - name: unsloth_blog
-    url: "https://unsloth.ai/blog/rss.xml"
-    trust_tier: official_engine
-  - name: vllm_blog
-    url: "https://blog.vllm.ai/feed.xml"
-    trust_tier: official_engine
-  - name: lmsys_blog
-    url: "https://lmsys.org/blog/rss.xml"
-    trust_tier: official_engine
-  - name: amd_rocm_blog
-    url: "https://rocm.blogs.amd.com/rss.xml"
-    trust_tier: official_engine
   - name: huggingface_blog
     url: "https://huggingface.co/blog/feed.xml"
     trust_tier: official_engine

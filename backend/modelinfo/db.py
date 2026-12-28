@@ -545,6 +545,21 @@ class Database:
             )
             return int(cursor.lastrowid)
 
+    def delete_model(self, model_id: int) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM models WHERE id = ?", (model_id,))
+            return cur.rowcount > 0
+
+    def replace_auto_benchmarks(self, model_id: int, entries: list[BenchmarkEntry]) -> None:
+        """Replace non-manual benchmark rows for a model while preserving discord:// manual notes."""
+        with self._connect() as conn:
+            conn.execute(
+                "DELETE FROM benchmark_entries WHERE model_id = ? AND (source_url IS NULL OR source_url NOT LIKE 'discord://%')",
+                (model_id,),
+            )
+        for entry in entries:
+            self.insert_benchmark_entry(entry)
+
     def get_benchmarks_for_model(self, model_id: int) -> list[BenchmarkEntry]:
         with self._connect() as conn:
             rows = conn.execute(

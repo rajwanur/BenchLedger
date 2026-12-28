@@ -59,14 +59,13 @@ def research_model(
 
     deduped = deduplicate_entries(extracted_all)
     existing = db.get_benchmarks_for_model(model_id)
-    # Keep manual Discord entries across refreshes; deduplicate against them
     manual_existing = [e for e in existing if e.source_url and e.source_url.startswith("discord://")]
-    merged_to_insert = deduplicate_entries(manual_existing + deduped)
+    merged = deduplicate_entries(manual_existing + deduped)
     existing_manual_keys = {(e.source_url, e.evidence_quote) for e in manual_existing}
-    new_entries = [e for e in merged_to_insert if (e.source_url, e.evidence_quote) not in existing_manual_keys]
+    new_auto_entries = [e for e in merged if (e.source_url, e.evidence_quote) not in existing_manual_keys]
 
-    for entry in new_entries:
-        db.insert_benchmark_entry(entry)
+    db.replace_auto_benchmarks(model_id, new_auto_entries)
+    new_entries = new_auto_entries
 
     db.record_research_run(
         ResearchRun(

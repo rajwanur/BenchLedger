@@ -1,4 +1,4 @@
-"""Consistent GFM Markdown report renderer for single models and side-by-side comparisons."""
+"""Consistent GFM Markdown report renderer focused on best PP/TG, engine, quant & verified links."""
 
 from __future__ import annotations
 
@@ -14,26 +14,17 @@ from modelinfo.models import (
     ModelArtifact,
     ModelRecord,
     SourceRecord,
-    StorageRecommendation,
 )
 from modelinfo.physics import evaluate_quant_fit
 from modelinfo.reporting.analyzer import analyze_model
 from modelinfo.reporting.manifest import build_manifest
 
 _PREFERRED_QUANTIZERS = ("unsloth", "bartowski", "ggml-org", "lmstudio-community", "mradermacher")
-_ULTRA_LOW_PREFIXES = ("IQ1", "IQ2", "Q2_K")
+_ULTRA_LOW_PREFIXES = ("IQ1", "IQ2", "Q2_K", "Q1")
 
 
 def _slugify(name: str) -> str:
     return re.sub(r"[^a-zA-Z0-9._-]+", "-", name).strip("-").lower()
-
-
-def _storage_badge(rec: StorageRecommendation) -> str:
-    return {
-        StorageRecommendation.NAS_OK: "NAS OK",
-        StorageRecommendation.LOCAL_SSD_RECOMMENDED: "Local SSD Rec.",
-        StorageRecommendation.LOCAL_NVME_REQUIRED: "Local NVMe Req.",
-    }[rec]
 
 
 def _fit_badge(status: FitStatus) -> str:
@@ -45,14 +36,26 @@ def _fit_badge(status: FitStatus) -> str:
     }[status]
 
 
+def _is_ultra_low(quant: str | None) -> bool:
+    if not quant:
+        return False
+    norm = quant.upper().removeprefix("UD-")
+    return norm.startswith(_ULTRA_LOW_PREFIXES)
+
+
 def deduplicate_quant_artifacts(
     artifacts: list[ModelArtifact],
     include_ultra_low: bool = False,
+    model: ModelRecord | None = None,
 ) -> list[ModelArtifact]:
-    """Keep one best representative artifact per quantization label."""
+    """Keep one best representative weight artifact per quantization label (excluding tiny helper files)."""
     weights = [a for a in artifacts if a.artifact_type in (ArtifactType.WEIGHTS, ArtifactType.SHARD)]
+    if model and model.total_params_b and model.total_params_b > 0:
+        min_weight_gb = max(0.8, model.total_params_b * 0.12)
+        weights = [a for a in weights if a.disk_size_gb >= min_weight_gb]
+
     if not include_ultra_low:
-        filtered = [a for a in weights if not (a.quantization or "").upper().startswith(_ULTRA_LOW_PREFIXES)]
+        filtered = [a for a in weights if not _is_ultra_low(a.quantization)]
         if filtered:
             weights = filtered
 
@@ -71,25 +74,71 @@ def deduplicate_quant_artifacts(
     return sorted(best_by_quant.values(), key=lambda a: a.disk_size_gb)
 
 
+def match_best_benchmark_for_quant(
+    quant_label: str,
+    strix_entries: list[BenchmarkEntry],
+) -> BenchmarkEntry | None:
+    """Find the best measured Strix Halo benchmark matching a given quantization label."""
+    q_up = quant_label.upper().replace("\\_", "_")
+    q_norm = q_up.removeprefix("UD-")
+    matches: list[BenchmarkEntry] = []
+    for e in strix_entries:
+        if not e.quantization:
+            continue
+        eq = e.quantization.upper().replace("\\_", "_")
+        eq_norm = eq.removeprefix("UD-")
+        if eq == q_up or eq_norm == q_norm or q_norm in eq or eq_norm in q_up:
+            matches.append(e)
+    if not matches:
+        return None
+    return max(matches, key=lambda e: (e.decode_tok_s_single or 0.0, e.prefill_tok_s or 0.0))
+
+
+def _setup_notes(e: BenchmarkEntry) -> str:
+    parts: list[str] = []
+    if e.os.value != "unknown":
+        parts.append(e.os.value)
+    if e.backend.value != "unknown":
+        parts.append(e.backend.value)
+    if e.spec_decoding_method.value not in ("unknown", "none"):
+        parts.append(e.spec_decoding_method.value)
+    elif e.spec_decoding_method.value == "none":
+        parts.append("vanilla")
+    if e.memory_mode.value == "ssd_streaming":
+        parts.append("SSD stream")
+    if e.node_count > 1:
+        parts.append(f"{e.node_count} nodes")
+    return " · ".join(parts) if parts else "—"
+
+
 def _format_bench_table(entries: list[BenchmarkEntry], title: str) -> str:
     lines = [
         f"### {title}",
         "",
-        "| Engine | Backend | OS | Quant | Spec Decoding | Mode / Nodes | PP (tok/s) | TG 1-User | Trust | Flag | Conf | Source |",
-        "| --- | --- | --- | --- | --- | --- | ---: | ---: | --- | --- | ---: | --- |",
+        "| Engine | Quant | TG (tok/s) | PP (tok/s) | Setup | Verified Source |",
+        "| --- | --- | ---: | ---: | --- | --- |",
     ]
     for e in entries:
-        pp = f"{e.prefill_tok_s:.0f}" if e.prefill_tok_s is not None else "—"
-        tg = f"{e.decode_tok_s_single:.1f}" if e.decode_tok_s_single is not None else (
-            f"{e.decode_tok_s_total:.1f} (N={e.concurrency})" if e.decode_tok_s_total is not None else "—"
+        tg = (
+            f"**{e.decode_tok_s_single:.1f}**"
+            if e.decode_tok_s_single is not None
+            else (f"{e.decode_tok_s_total:.1f} (N={e.concurrency})" if e.decode_tok_s_total is not None else "—")
         )
-        src_link = f"[link]({e.source_url})" if e.source_url else "—"
+        pp = f"{e.prefill_tok_s:,.0f}" if e.prefill_tok_s is not None else "—"
+        src_link = f"[source]({e.source_url})" if e.source_url else "—"
         lines.append(
-            f"| {e.engine.value} | {e.backend.value} | {e.os.value} | {e.quantization or 'unknown'} "
-            f"| {e.spec_decoding_method.value} | {e.memory_mode.value} ({e.node_count}n) "
-            f"| {pp} | {tg} | {e.source_trust_tier.value} | `{e.physics_flag.value}` | {e.confidence_score:.2f} | {src_link} |"
+            f"| {e.engine.value} | {e.quantization or '—'} | {tg} | {pp} | {_setup_notes(e)} | {src_link} |"
         )
     return "\n".join(lines)
+
+
+def _format_verdict_line(label: str, e: BenchmarkEntry | None) -> str:
+    if not e:
+        return f"- **{label}:** —"
+    tg = f"**{e.decode_tok_s_single:.1f} tok/s**" if e.decode_tok_s_single is not None else "—"
+    pp = f"{e.prefill_tok_s:,.0f} tok/s" if e.prefill_tok_s is not None else "—"
+    src = f" ([source]({e.source_url}))" if e.source_url else ""
+    return f"- **{label}:** `{e.engine.value}` · {e.quantization or '—'} — TG {tg}, PP {pp} · {_setup_notes(e)}{src}"
 
 
 def render_model_report(
@@ -104,137 +153,108 @@ def render_model_report(
     manifests = build_manifest(model, artifacts, verdict, profile)
     gen_date = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
+    tot_p = f"{model.total_params_b:.2f}B" if model.total_params_b else "?"
+    act_p = f"{model.active_params_b:.2f}B" if model.active_params_b else "?"
+    ctx_s = f"{model.native_context_len:,}" if model.native_context_len else "?"
+
     lines: list[str] = [
-        f"# {model.display_name} — Strix Halo 128GB Research Report",
+        f"# {model.display_name} — Strix Halo 128GB Report",
         "",
-        f"> **Target Profile:** {profile.display_name} (`{profile.architecture.gpu_target}`, ~{profile.architecture.est_bandwidth_gb_s_low:.0f}–{profile.architecture.est_bandwidth_gb_s_high:.0f} GB/s)  ",
-        f"> **Hugging Face Repo:** `{model.hf_repo_id}`  |  **Generated:** {gen_date}",
+        f"> **Canonical Repo:** `{model.hf_repo_id}` · **Arch:** `{model.architecture.value}` ({tot_p} total / {act_p} active) · **Context:** {ctx_s} · **Updated:** {gen_date}",
         "",
         "---",
         "",
-        "## 1. Verdict & OS Recommendation",
+        "## 1. Best Verified Setups (Strix Halo 128GB)",
         "",
-        f"- **Recommended OS:** `{verdict.recommended_os.value}`"
-        + (" *(Linux dual-boot recommended)*" if verdict.dual_boot_recommended else " *(Stay on Windows)*"),
-        f"- **Rationale:** {verdict.dual_boot_reason}",
+        _format_verdict_line("Fastest Decode (TG)", verdict.best_overall),
+        _format_verdict_line("Fastest Prefill (PP)", verdict.best_prefill),
+        _format_verdict_line("Best Windows", verdict.best_windows),
+        _format_verdict_line("Best Linux", verdict.best_linux),
+        "",
+        f"**OS Recommendation:** `{verdict.recommended_os.value}` — {verdict.dual_boot_reason}",
+        "",
+        "## 2. Quantizations & Measured Speeds",
+        "",
+        f"> Physics ceilings are single-user RAM estimates (KV `{kv_quant}`), shown separately from measured speeds.",
+        "",
+        "| Quant | Disk GB | 96GB / 112GB Fit | Est. Ceiling | Best Measured (TG / PP · Engine) |",
+        "| --- | ---: | --- | ---: | --- |",
     ]
 
-    if verdict.best_windows:
-        bw = verdict.best_windows
-        lines.append(
-            f"- **Best Windows Setup:** `{bw.engine.value}` / `{bw.backend.value}` — {bw.quantization or '?'}, "
-            f"spec: `{bw.spec_decoding_method.value}`, PP: {bw.prefill_tok_s or '—'}, TG: **{bw.decode_tok_s_single or '—'} tok/s**"
-        )
-    else:
-        lines.append("- **Best Windows Setup:** No verified single-node Windows benchmark yet.")
-
-    if verdict.best_linux:
-        bl = verdict.best_linux
-        lines.append(
-            f"- **Best Linux Setup:** `{bl.engine.value}` / `{bl.backend.value}` — {bl.quantization or '?'}, "
-            f"spec: `{bl.spec_decoding_method.value}`, PP: {bl.prefill_tok_s or '—'}, TG: **{bl.decode_tok_s_single or '—'} tok/s**"
-        )
-    else:
-        lines.append("- **Best Linux Setup:** No verified single-node Linux benchmark yet.")
-
-    # Section 2: Specs, Memory Fit & Storage Placement (Physics Estimate)
-    tot_p = f"{model.total_params_b:.2f}B" if model.total_params_b else "unknown"
-    act_p = f"{model.active_params_b:.2f}B" if model.active_params_b else "unknown"
-    ctx_s = f"{model.native_context_len:,}" if model.native_context_len else "unknown"
-    lines.extend([
-        "",
-        "## 2. Model Specs, Memory Fit & Storage Placement",
-        "",
-        f"**Architecture:** `{model.architecture.value}` | **Total Params:** {tot_p} | **Active Params:** {act_p} | **Native Context:** {ctx_s} | **Modality:** `{model.modality}` | **License:** `{model.license or 'unknown'}`",
-        "",
-        f"> *Note:* Speed ceilings and RAM estimates below are `physics_estimate` calculations (KV cache `{kv_quant}`), never blended with measured benchmarks.",
-        "",
-        "| Quant | Source Repo | Disk GB | Shards | 96GB UMA | 112GB UMA | Storage | Est. Ceiling tok/s |",
-        "| --- | --- | ---: | ---: | --- | --- | --- | ---: |",
-    ])
-
-    dedup_arts = deduplicate_quant_artifacts(artifacts)
+    dedup_arts = deduplicate_quant_artifacts(artifacts, model=model)
     for art in dedup_arts:
         est = evaluate_quant_fit(model, art, profile, kv_quant=kv_quant)
+        fit96 = _fit_badge(est.fit_by_preset.get("balanced_96gb", FitStatus.EXCEEDS_PRESET_USE_112GB_OR_GTT))
+        fit112 = _fit_badge(est.fit_by_preset.get("max_model_112gb", FitStatus.EXCEEDS_PRESET_USE_112GB_OR_GTT))
         ceil = (
-            f"{est.decode_ceiling_tok_s_low:.1f}–{est.decode_ceiling_tok_s_high:.1f}"
+            f"{est.decode_ceiling_tok_s_low:.0f}–{est.decode_ceiling_tok_s_high:.0f}"
             if est.decode_ceiling_tok_s_low and est.decode_ceiling_tok_s_high
-            else "n/a"
+            else "—"
         )
+        matched = match_best_benchmark_for_quant(est.quantization, verdict.single_node_ram_entries)
+        if matched:
+            mtg = f"{matched.decode_tok_s_single:.1f}" if matched.decode_tok_s_single is not None else "—"
+            mpp = f"{matched.prefill_tok_s:,.0f}" if matched.prefill_tok_s is not None else "—"
+            link = f" [↗]({matched.source_url})" if matched.source_url else ""
+            measured_cell = f"**{mtg}** / {mpp} · {matched.engine.value}{link}"
+        else:
+            measured_cell = "—"
         lines.append(
-            f"| {est.quantization} | `{art.hf_repo_id}` | {est.disk_size_gb:.2f} | {art.shard_count} "
-            f"| {_fit_badge(est.fit_by_preset.get('balanced_96gb', FitStatus.EXCEEDS_PRESET_USE_112GB_OR_GTT))} "
-            f"| {_fit_badge(est.fit_by_preset.get('max_model_112gb', FitStatus.EXCEEDS_PRESET_USE_112GB_OR_GTT))} "
-            f"| **{_storage_badge(est.storage_recommendation)}** | {ceil} |"
+            f"| {est.quantization} | {est.disk_size_gb:.2f} | {fit96} / {fit112} | {ceil} | {measured_cell} |"
         )
     if not dedup_arts:
-        lines.append("| *(no weight artifacts profiled yet)* | — | — | — | — | — | — | — |")
+        lines.append("| *(no weight files found)* | — | — | — | — |")
 
-    # Section 3: Measured Comparison Matrix
-    lines.extend(["", "## 3. Measured Benchmarks Comparison Matrix", ""])
+    # Section 3: Verified Benchmark Matrix
+    lines.extend(["", "## 3. Measured Strix Halo Benchmarks", ""])
     if verdict.single_node_ram_entries:
-        lines.append(_format_bench_table(verdict.single_node_ram_entries, "Single-Node Unified RAM (Primary Ranking)"))
+        lines.append(_format_bench_table(verdict.single_node_ram_entries, "Single-Node Strix Halo (Primary)"))
     else:
-        lines.append("*No measured single-node unified-RAM benchmarks recorded yet. Run `modelinfo research` or paste Discord notes via `modelinfo ingest`.*")
+        lines.append("*No single-node Strix Halo speed benchmarks recorded yet.*")
 
     if verdict.ssd_streaming_entries:
-        lines.extend(["", _format_bench_table(verdict.ssd_streaming_entries, "SSD-Streamed Runs (Local NVMe Required — Isolated)")])
+        lines.extend(["", _format_bench_table(verdict.ssd_streaming_entries, "SSD-Streamed Runs (Local NVMe Required)")])
     if verdict.multi_node_entries:
-        lines.extend(["", _format_bench_table(verdict.multi_node_entries, "Multi-Node USB4 Runs (Isolated from 1-Node Ranking)")])
+        lines.extend(["", _format_bench_table(verdict.multi_node_entries, "Multi-Node USB4 Runs (Isolated)")])
     if verdict.reference_other_hw_entries:
-        lines.extend(["", _format_bench_table(verdict.reference_other_hw_entries, "Other Hardware Reference (Not Strix Halo)")])
+        lines.extend(["", _format_bench_table(verdict.reference_other_hw_entries[:10], "Other Hardware Reference (Non-Strix-Halo)")])
 
     # Section 4: Why Numbers Differ
-    lines.extend(["", "## 4. Why Numbers Differ", ""])
     if diffs:
+        lines.extend(["", "## 4. Why Numbers Differ", ""])
         for d in diffs:
             lines.append(f"- **{d.title}:** {d.summary}")
-    else:
-        lines.append("- No conflicting benchmark modes detected yet.")
 
-    # Section 5: Download, Storage & Reproducibility Manifest
-    lines.extend(["", "## 5. Exact Download, Storage & Reproduction Manifest", ""])
+    # Section 5: Quick Download & Launch Manifest
+    lines.extend(["", "## 5. Quick Download & Launch Manifest", ""])
     for m in manifests:
         lines.extend([
             f"### {m.recommended_setup_label}",
-            f"- **Target OS:** `{m.target_os.value}` | **Engine:** `{m.engine.value}` (`{m.backend.value}`) | **Quant:** `{m.quantization}` | **Spec Decoding:** `{m.spec_decoding_method.value}`",
-            f"- **Storage Placement:** **{_storage_badge(m.storage_recommendation)}** — {m.storage_reason}",
-            f"- **BIOS / UMA:** {m.uma_note}",
-            f"- **Total Disk Size:** {m.total_disk_gb:.2f} GB",
+            f"- `{m.target_os.value}` · `{m.engine.value}` ({m.backend.value}) · Quant `{m.quantization}` · Spec `{m.spec_decoding_method.value}` · **{m.total_disk_gb:.2f} GB**",
         ])
-        if m.main_files:
-            for a in m.main_files:
-                lines.append(f"  - Weights: `{a.hf_repo_id}` / `{a.filename}` ({a.disk_size_gb:.2f} GB, {a.shard_count} shard(s))")
-        if m.mmproj_files:
-            for a in m.mmproj_files:
-                lines.append(f"  - Vision `mmproj`: `{a.hf_repo_id}` / `{a.filename}` ({a.disk_size_gb:.2f} GB)")
-        if m.draft_files:
-            for a in m.draft_files:
-                lines.append(f"  - Spec Draft: `{a.hf_repo_id}` / `{a.filename}` ({a.disk_size_gb:.2f} GB)")
-        lines.extend([
-            f"- **Launch Command** (`{m.launch_command_origin}`):",
-            "```bash",
-            m.launch_command,
-            "```",
-            "",
-        ])
+        for a in m.main_files:
+            lines.append(f"  - Weights: `{a.hf_repo_id}` / `{a.filename}` ({a.disk_size_gb:.2f} GB)")
+        for a in m.draft_files:
+            lines.append(f"  - Spec Draft: `{a.hf_repo_id}` / `{a.filename}` ({a.disk_size_gb:.2f} GB)")
+        for a in m.mmproj_files:
+            lines.append(f"  - Vision `mmproj`: `{a.hf_repo_id}` / `{a.filename}` ({a.disk_size_gb:.2f} GB)")
+        lines.extend(["```bash", m.launch_command, "```", ""])
 
-    # Section 6: Verified Evidence & Sources Log
-    lines.extend(["## 6. Verified Evidence & Sources Log", ""])
-    measured_entries = [e for e in entries if e.evidence_quote]
-    if measured_entries:
-        for e in measured_entries:
+    # Section 6: Verified Evidence Log (concise, top 15 Strix Halo entries first)
+    ordered_ev = verdict.single_node_ram_entries + verdict.ssd_streaming_entries + verdict.multi_node_entries
+    lines.extend(["## 6. Verified Evidence Quotes", ""])
+    if ordered_ev:
+        for e in ordered_ev[:15]:
             src_disp = f"[{e.source_url}]({e.source_url})" if e.source_url else "manual"
             lines.append(
-                f"- **{e.engine.value} / {e.os.value} / {e.quantization or '?'}** "
-                f"(`{e.source_trust_tier.value}`, {e.published_at or 'undated'}) — {src_disp}  \n"
-                f"  > {e.evidence_quote.replace(chr(10), ' ')}"
+                f"- **{e.engine.value} · {e.quantization or '—'}** — {src_disp}  \n"
+                f"  > {(e.evidence_quote or '').replace(chr(10), ' ')}"
             )
     elif sources:
-        for s in sources[:20]:
-            lines.append(f"- `{s.source_trust_tier.value}` — [{s.title or s.url}]({s.url})")
+        for s in sources[:12]:
+            lines.append(f"- [{s.title or s.url}]({s.url})")
     else:
-        lines.append("- No external sources collected yet.")
+        lines.append("- No verified evidence quotes yet.")
 
     return "\n".join(lines).rstrip() + "\n"
 

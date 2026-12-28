@@ -41,6 +41,7 @@ export interface BenchmarkEntry {
   prefill_tok_s: number | null;
   decode_tok_s_single: number | null;
   decode_tok_s_total: number | null;
+  disk_size_gb: number | null;
   source_url: string | null;
   source_trust_tier: string;
   published_at: string | null;
@@ -57,10 +58,21 @@ export interface QuantFit {
   shard_count: number;
   disk_size_gb: number;
   fit_by_preset: Record<string, string>;
-  storage_recommendation: string;
-  storage_reason: string;
   decode_ceiling_tok_s_low: number | null;
   decode_ceiling_tok_s_high: number | null;
+  best_measured_tg: number | null;
+  best_measured_pp: number | null;
+  best_measured_engine: string | null;
+  best_measured_url: string | null;
+}
+
+export interface CompanionArtifact {
+  hf_repo_id: string;
+  filename: string;
+  artifact_type: string;
+  quantization: string | null;
+  disk_size_gb: number;
+  url: string;
 }
 
 export interface DifferenceExplanation {
@@ -81,8 +93,6 @@ export interface DownloadManifest {
   mmproj_files: { hf_repo_id: string; filename: string; disk_size_gb: number }[];
   draft_files: { hf_repo_id: string; filename: string; disk_size_gb: number }[];
   total_disk_gb: number;
-  storage_recommendation: string;
-  storage_reason: string;
   uma_note: string;
   launch_command: string;
   launch_command_origin: string;
@@ -100,14 +110,21 @@ export interface ModelDetailData {
     modality: string;
     license: string | null;
   };
+  companion_artifacts: CompanionArtifact[];
   quant_fits: QuantFit[];
   benchmarks: BenchmarkEntry[];
   verdict: {
+    best_overall: BenchmarkEntry | null;
+    best_prefill: BenchmarkEntry | null;
     best_windows: BenchmarkEntry | null;
     best_linux: BenchmarkEntry | null;
     recommended_os: string;
     dual_boot_recommended: boolean;
     dual_boot_reason: string;
+    single_node_ram_entries: BenchmarkEntry[];
+    ssd_streaming_entries: BenchmarkEntry[];
+    multi_node_entries: BenchmarkEntry[];
+    reference_other_hw_entries: BenchmarkEntry[];
   };
   differences: DifferenceExplanation[];
   manifests: DownloadManifest[];
