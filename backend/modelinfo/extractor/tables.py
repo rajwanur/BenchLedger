@@ -21,6 +21,7 @@ from modelinfo.extractor.patterns import (
     infer_hardware_from_url,
     parse_first_float,
     parse_speed_cell,
+    row_names_other_project,
 )
 from modelinfo.models import (
     BenchmarkEntry,
@@ -161,7 +162,7 @@ def _row_to_entry(
 
     row_text = " ".join(v for k, v in row.items() if k != "__raw_row__")
     engine = detect_engine(row_text)
-    if engine == EngineName.OTHER:
+    if engine == EngineName.OTHER and not row_names_other_project(row_text, source_url):
         engine = infer_engine_from_url(source_url) or detect_engine(doc_context)
 
     backend = detect_backend(row_text)

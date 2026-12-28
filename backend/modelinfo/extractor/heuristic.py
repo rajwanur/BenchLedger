@@ -16,6 +16,7 @@ from modelinfo.extractor.patterns import (
     detect_quant,
     detect_spec_decoding,
     detect_storage_note,
+    row_names_other_project,
 )
 from modelinfo.models import BenchmarkEntry, HardwareMatch, MemoryMode, ModelRecord, RecordKind, SourceTrustTier
 
@@ -94,7 +95,7 @@ def extract_heuristic(
             continue
 
         engine = detect_engine(block)
-        if engine.value == "other":
+        if engine.value == "other" and not row_names_other_project(block, source_url):
             engine = detect_engine(doc_header)
         backend = detect_backend(block)
         if backend.value == "unknown":

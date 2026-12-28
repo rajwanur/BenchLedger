@@ -14,6 +14,7 @@ from modelinfo.extractor.patterns import (
     document_mentions_model,
     infer_engine_from_url,
     infer_hardware_from_url,
+    row_names_other_project,
 )
 from modelinfo.extractor.tables import extract_from_markdown_tables, extract_from_structured_tables
 from modelinfo.models import (
@@ -108,7 +109,11 @@ def verify_entry(
     cleaned_quant = clean_quant_label(entry.quantization)
 
     engine = entry.engine
-    if engine == EngineName.OTHER and entry.source_url:
+    if (
+        engine == EngineName.OTHER
+        and entry.source_url
+        and not row_names_other_project(entry.evidence_quote or "", entry.source_url)
+    ):
         engine = infer_engine_from_url(entry.source_url) or engine
 
     hw_from_quote = detect_hardware_match(entry.evidence_quote)

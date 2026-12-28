@@ -165,6 +165,46 @@ def test_seconds_comparison_rows_do_not_become_benchmarks() -> None:
     assert {e.decode_tok_s_single for e in entries if e.engine == EngineName.HALOGEN} >= {31.71, 26.88, 10.58}
 
 
+def test_row_naming_another_project_never_inherits_the_source_engine() -> None:
+    cfg = _heuristic_cfg()
+    comparison = """
+On a 32K prompt, against the fastest numbers anyone else has published for this model:
+
+| | prefill tok/s | decode tok/s |
+|---|---|---|
+| **halogen** (6.32 bpw) | 566 | 30.98 |
+| [KyaniteLabs](https://github.com/KyaniteLabs/qwen38-27b-strix-halo) (Q4_K_XL) | 390 | 14.02 |
+| [q38rocm](https://github.com/julianmb/q38rocm) (4.26 bpw) | 245 | 30.56 |
+| [Qwen3.8-27B HT4](https://huggingface.co/peonist-ai/halogen-qwen3.8-27b-ht4) | 560 | 30.1 |
+"""
+    doc = CollectedDocument(
+        url=HALOGEN_SERVER_URL,
+        source_type=SourceType.GITHUB,
+        source_trust_tier=SourceTrustTier.OFFICIAL_ENGINE,
+        text=comparison,
+    )
+    entries = extract_from_document(doc, _qwen38_27b(), cfg, source_id=1, assume_model_match=True)
+    by_decode = {e.decode_tok_s_single: e.engine for e in entries}
+
+    assert by_decode[30.98] == EngineName.HALOGEN
+    assert by_decode[14.02] == EngineName.OTHER
+    assert by_decode[30.56] == EngineName.OTHER
+    # A link to the engine's own checkpoint is not another implementation; the URL engine still applies.
+    assert by_decode[30.1] == EngineName.HALOGEN
+
+    # The verifier's URL fallback must not undo the guard either.
+    draft = BenchmarkEntry(
+        source_url=HALOGEN_SERVER_URL,
+        evidence_quote="| [q38rocm](https://github.com/julianmb/q38rocm) (4.26 bpw) | 245 tok/s | 30.56 tok/s |",
+        prefill_tok_s=245.0,
+        decode_tok_s_single=30.56,
+        record_kind=RecordKind.MEASURED,
+    )
+    checked = verify_entry(draft, draft.evidence_quote or "", _qwen38_27b(), cfg.hardware)
+    assert checked is not None
+    assert checked.engine == EngineName.OTHER
+
+
 def test_speed_column_headers_observed_in_real_sources() -> None:
     from modelinfo.extractor.tables import _speed_col_kind
 
@@ -194,3 +234,25 @@ def test_speed_column_headers_observed_in_real_sources() -> None:
         "col_0",
     ):
         assert _speed_col_kind(header) is None, header
+
+
+def test_prose_naming_another_project_does_not_take_the_page_engine() -> None:
+    cfg = _heuristic_cfg()
+    prose = "\n".join(
+        [
+            "# halogen",
+            "",
+            "halogen is the fastest way to run Qwen3.8-27B on AMD Strix Halo.",
+            "",
+            "KyaniteLabs (https://github.com/KyaniteLabs/qwen38-27b-strix-halo) reaches 14.02 tok/s decode on the same machine.",
+            "",
+        ]
+    )
+    doc = CollectedDocument(
+        url=HALOGEN_SERVER_URL,
+        source_type=SourceType.GITHUB,
+        source_trust_tier=SourceTrustTier.OFFICIAL_ENGINE,
+        text=prose,
+    )
+    entries = extract_from_document(doc, _qwen38_27b(), cfg, source_id=1)
+    assert [e.engine for e in entries] == [EngineName.OTHER]

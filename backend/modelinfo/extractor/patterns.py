@@ -122,6 +122,25 @@ def infer_engine_from_url(url: str) -> EngineName | None:
     return None
 
 
+_GITHUB_URL_RE = re.compile(r"https?://(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)", re.I)
+
+
+def github_repo_id(url: str | None) -> str | None:
+    """`owner/repo` of a github.com URL, or None for any other host."""
+    match = _GITHUB_URL_RE.match((url or "").strip())
+    return f"{match.group(1)}/{match.group(2)}".lower() if match else None
+
+
+def row_names_other_project(text: str, source_url: str | None) -> bool:
+    """True when a row links to a code repository other than the source's own.
+
+    Such a row reports another implementation's numbers (e.g. the KyaniteLabs and q38rocm rows inside the
+    Halogen README), so it must not inherit the source page's engine from the page URL or page header.
+    """
+    own_repo = github_repo_id(source_url)
+    return any(f"{m.group(1)}/{m.group(2)}".lower() != own_repo for m in _GITHUB_URL_RE.finditer(text))
+
+
 def infer_hardware_from_url(url: str) -> HardwareMatch | None:
     low = (url or "").lower()
     if any(m in low for m in _URL_STRIX_HALO_MARKERS):
