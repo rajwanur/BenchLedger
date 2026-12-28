@@ -1,0 +1,36 @@
+profile_id: strix_halo_128gb
+display_name: "AMD Ryzen AI Max+ 395 (Strix Halo) 128GB"
+architecture:
+  gpu_target: "gfx1151"
+  family: "RDNA 3.5"
+  total_unified_ram_gb: 128
+  node_count: 1
+  est_bandwidth_gb_s_low: 215
+  est_bandwidth_gb_s_high: 256
+  est_bandwidth_gb_s_typical: 235
+memory_presets:
+  balanced_96gb:
+    uma_vram_gb: 96
+    os_system_reserve_gb: 32
+  max_model_112gb:
+    uma_vram_gb: 112
+    os_system_reserve_gb: 16
+  linux_dynamic_gtt:
+    uma_vram_gb: 110
+    os_system_reserve_gb: 18
+storage_context:
+  primary_library: "network_nas"
+  fast_local: "local_nvme_ssd"
+  local_ssd_recommended_min_gb: 50
+  ssd_streaming_threshold_gb: 112
+os_preferences:
+  primary: "windows"
+  secondary: "linux"
+  windows_preference_bonus: 0.15
+  dual_boot_recommend_threshold_pct: 20
+ranking_weights:
+  single_user_decode: 0.45
+  prefill_speed: 0.25
+  multi_user_throughput: 0.10
+  reproducibility_confidence: 0.20
+min_quant_quality_floor: "IQ3_XS"

@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "modelinfo"
+version = "0.1.0"
+description = "Local-first research, normalization, and benchmark aggregation system for open-weight LLMs on AMD Strix Halo 128GB."
+requires-python = ">=3.12"
+dependencies = [
+    "typer>=0.12",
+    "rich>=13.7",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "pyyaml>=6.0",
+    "httpx>=0.27",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "respx>=0.21",
+]
+collectors = [
+    "trafilatura>=1.12",
+    "feedparser>=6.0",
+    "beautifulsoup4>=4.12",
+]
+web = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+]
+llm = [
+    "openai>=1.40",
+]
+
+[project.scripts]
+modelinfo = "modelinfo.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["modelinfo*"]
+
+[tool.pytest.ini_options]
+testpaths = ["../tests"]

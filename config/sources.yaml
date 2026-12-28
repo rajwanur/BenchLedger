@@ -1,0 +1,84 @@
+strix_hubs:
+  - name: radeon_arena
+    url: "https://radeon-arena.com/strix/leaderboard"
+    trust_tier: leaderboard
+  - name: strixhalo_wiki
+    url: "https://strixhalo.wiki/"
+    trust_tier: verified_curated
+  - name: strix_halo_toolboxes
+    url: "https://strix-halo-toolboxes.com/"
+    trust_tier: verified_curated
+  - name: gufo_blog
+    url: "https://gufo.blog/"
+    trust_tier: official_engine
+
+curated_threads:
+  - name: reddit_strixhalo_1ytdr0v
+    url: "https://www.reddit.com/r/StrixHalo/comments/1ytdr0v/my_strix_halo_models_settings_speeds_added_1tb/"
+    source_type: reddit
+    trust_tier: verified_curated
+    notes: "Verified Strix Halo models, settings, speeds & 1TB Samsung 9100 NVMe SSD streaming (updated 25/12/2026)"
+
+reddit:
+  primary_subreddits:
+    - StrixHalo
+    - LocalLLaMA
+  secondary_subreddits:
+    - ROCm
+    - vLLM
+    - ollama
+    - LocalLLM
+
+github_repos:
+  strix_halo_specialized:
+    - "gufo-org/gufo"
+    - "jaedync/crucible-strix-halo"
+    - "hyukudan/strix-halo-engine-lab"
+    - "Niko1221/Strata"
+  general_engines:
+    - "ggml-org/llama.cpp"
+    - "ikawrakow/ik_llama.cpp"
+    - "vllm-project/vllm"
+    - "sgl-project/sglang"
+    - "lemonade-sdk/lemonade"
+    - "ROCm/TheRock"
+
+github_keyword_engines:
+  - halogen
+  - radiance
+
+hf_quantizers:
+  - unsloth
+  - bartowski
+  - mradermacher
+  - MaziyarPanahi
+  - ggml-org
+  - lmstudio-community
+
+rss_feeds:
+  - name: gufo_blog
+    url: "https://gufo.blog/rss.xml"
+    trust_tier: official_engine
+  - name: unsloth_blog
+    url: "https://unsloth.ai/blog/rss.xml"
+    trust_tier: official_engine
+  - name: vllm_blog
+    url: "https://blog.vllm.ai/feed.xml"
+    trust_tier: official_engine
+  - name: lmsys_blog
+    url: "https://lmsys.org/blog/rss.xml"
+    trust_tier: official_engine
+  - name: amd_rocm_blog
+    url: "https://rocm.blogs.amd.com/rss.xml"
+    trust_tier: official_engine
+  - name: huggingface_blog
+    url: "https://huggingface.co/blog/feed.xml"
+    trust_tier: official_engine
+
+query_packs:
+  - '"{model}" ("Strix Halo" OR "AI Max+ 395" OR "395" OR "gfx1151")'
+  - '"{model}" ("gufo" OR "crucible" OR "strata" OR "halogen" OR "radiance" OR "strix-halo-engine-lab")'
+  - '"{model}" ("llama.cpp" OR "ik_llama.cpp" OR "vLLM" OR "SGLang" OR "Lemonade") (tok/s OR "t/s" OR benchmark OR pp512 OR tg128)'
+  - '"{model}" ("DFlash" OR "DFlash 2" OR "speculative decoding" OR "EAGLE" OR "MTP")'
+  - '"{model}" ("SSD streaming" OR "NVMe" OR "USB4") Strix Halo'
+  - '"{model}" (Windows OR Linux) (Vulkan OR ROCm) (128GB OR Strix)'

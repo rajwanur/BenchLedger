@@ -1,6 +1,6 @@
 # Modelinfo — Detailed Architecture & Implementation Plan
 
-> **Status:** Updated with your feedback (ready for Phase 1 approval; one small preference remains in [Section 10](#10-confirmed-decisions--final-preference-before-phase-1)). No application code has been written yet.
+> **Status:** **Phase 1 complete** (config, SQLite FTS5 store, HF ground-truth profiler, physics/storage engine, CLI & unit tests verified). Ready to begin **Phase 2** (multi-source collectors & local Docker SearXNG integration).
 
 ---
 
@@ -303,10 +303,10 @@ Modelinfo/
 
 ## 9. Phased Implementation Roadmap (CLI-First → Web Dashboard)
 
-### Phase 1 — Foundation, Ground-Truth Profiler & Physics/Storage Engine
-- Create `backend/pyproject.toml`, `.env.example`, `config/hardware_profile.yaml`, `config/sources.yaml` (seeded with all confirmed hubs, repos, subreddits, and the verified `1ytdr0v` thread).
-- Implement SQLite schema (`db.py`), domain models (`models.py`), `hf_profiler.py`, and `physics.py` (RAM fit, `NAS OK` / `Local SSD` / `Local NVMe Required` hints, bandwidth ceiling, SSD-streaming & multi-node flags).
-- **Exit criteria:** `modelinfo profile <hf-repo>` outputs specs, exact file sizes, Strix Halo fit, storage guidance, and passing unit tests.
+### Phase 1 — Foundation, Ground-Truth Profiler & Physics/Storage Engine *(Complete)*
+- [x] Create `backend/pyproject.toml`, `.env.example` (generic), local gitignored `.env`, `config/hardware_profile.yaml`, `config/sources.yaml` (seeded with all confirmed hubs, repos, subreddits, and the verified `1ytdr0v` thread).
+- [x] Implement SQLite schema (`db.py`), domain models (`models.py`), `hf_profiler.py`, `physics.py`, and Typer+Rich CLI (`cli.py`).
+- [x] **Verified:** `pytest` (11/11 passing), `modelinfo config-check`, live `modelinfo profile Qwen/Qwen2.5-32B-Instruct` (99 artifacts + 2 `spec_draft` repos discovered), and `modelinfo list`.
 
 ### Phase 2 — Multi-Source Collectors & Local Cache
 - Implement `search/searxng.py` (connecting via `SEARCH_BASE_URL` in gitignored `.env`) + healthcheck + optional fallback.
@@ -344,17 +344,11 @@ Modelinfo/
 
 ## 10. Confirmed Decisions & Final Preference Before Phase 1
 
-### Confirmed
+### All Initial Decisions Confirmed
 1. **Hardware:** AMD Ryzen AI Max+ 395 ("Strix Halo") 128 GB unified memory (`gfx1151`), Windows primary + Linux dual-boot, 1 node default (2-node USB4 isolated).
-2. **Search Engine:** Local Docker **SearXNG** configured via gitignored `.env` (`SEARCH_BASE_URL`).
+2. **Search Engine:** Local Docker **SearXNG** configured via gitignored `.env` (`SEARCH_BASE_URL`; generic placeholder in `.env.example`).
 3. **Scope & Storage:** Downloads (local network NAS or local Strix Halo NVMe SSD) and inference-engine installs stay **outside** Modelinfo; reports include explicit `NAS OK` / `Local SSD` / `Local NVMe Required (SSD Streaming)` guidance.
 4. **Delivery Order:** **CLI + Markdown reports first (Phases 1–4)**, followed by **Phase 5 Local Web Dashboard with a live Rendered Markdown Report Viewer**.
 5. **Pre-configured Sources & Engines:** `r/StrixHalo`, `r/LocalLLaMA`, `gufo.blog`, `gufo-org/gufo`, `jaedync/crucible-strix-halo`, `strix-halo-toolboxes.com`, `radeon-arena.com/strix/leaderboard`, `hyukudan/strix-halo-engine-lab`, `strixhalo.wiki`, `Niko1221/Strata`, `halogen`, `radiance`, standard engines (`llama.cpp`, `ik_llama.cpp`, `vLLM`, `SGLang`, `Lemonade`), and curated verified thread `r/StrixHalo/comments/1ytdr0v`.
 6. **File Naming:** Renamed `agent.md` → `AGENTS.md`.
-
-### One Small Preference Before We Start Phase 1
-- For **Tier 2** (turning messy unstructured Reddit comments and Discord pastes into table rows — see [Section 6](#6-two-tier-text-to-table-parsing-extraction)), which default would you like built in Phase 3?
-  - **Zero-LLM Heuristic-First** (free, offline, regex/table parsers — zero API keys needed),
-  - **Cloud API** (lightweight API like Gemini Flash / OpenRouter for messy prose, alongside Tier 1 zero-LLM parsers), or
-  - **Both** (heuristic-first default with optional cloud API key in `.env`).
-- Also let me know if you'd like Phase 1 to create your local gitignored `.env` file pre-filled with your LAN SearXNG URL (while keeping `.env.example` generic in git).
+7. **Tier 2 Unstructured Text Reader:** **Both** — `heuristic_only` zero-LLM default, with optional `cloud_api` / `local_openai_compat` configured via `.env`.
