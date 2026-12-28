@@ -126,6 +126,8 @@ class AppSettings(BaseSettings):
     llm_base_url: str = ""
     llm_api_key: str = ""
     llm_model: str = ""
+    llm_max_calls_per_run: int = 8
+    llm_search_expansion: bool = True
 
     hf_token: str = ""
     github_token: str = ""

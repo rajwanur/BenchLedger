@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import re
 from typing import Any
 
 import httpx
@@ -10,9 +11,44 @@ import httpx
 from modelinfo.cache import DiskCache
 from modelinfo.collectors.base import CollectedDocument
 from modelinfo.config import GitHubReposConfig
+from modelinfo.extractor.patterns import model_aliases
 from modelinfo.models import ModelRecord, SourceTrustTier, SourceType
 
 GITHUB_API = "https://api.github.com"
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
+_GENERIC_STEM_TOKENS = {"qwen", "llama", "mistral", "deepseek", "glm", "nano", "mini", "flash", "base", "chat", "instruct", "preview", "model", "models"}
+
+
+def _select_linked_docs(readme_text: str, model: ModelRecord, max_docs: int = 4) -> list[str]:
+    """Select up to max_docs relative .md links matching the model or Strix Halo guides."""
+    aliases = model_aliases(model)
+    stem_tokens = [
+        t
+        for t in re.split(r"[-_\s.]+", model.display_name.lower())
+        if len(t) >= 5 and t.isalpha() and t not in _GENERIC_STEM_TOKENS
+    ]
+    selected: list[str] = []
+    seen: set[str] = set()
+    for label, target in _MD_LINK_RE.findall(readme_text):
+        path = target.split("#", 1)[0].strip().lstrip("./")
+        if not path or not path.lower().endswith(".md"):
+            continue
+        if path.lower().startswith(("http://", "https://", "mailto:")) or ".." in path.split("/"):
+            continue
+        if path in seen:
+            continue
+        low_path = path.lower()
+        low_label = label.lower()
+        is_strix_guide = "strix_halo" in low_path or "strix-halo" in low_path
+        is_model_doc = any(a in low_label or a in low_path for a in aliases) or any(
+            tok in low_path or tok in low_label for tok in stem_tokens
+        )
+        if is_model_doc or is_strix_guide:
+            seen.add(path)
+            selected.append(path)
+            if len(selected) >= max_docs:
+                break
+    return selected
 
 
 class GitHubCollector:
@@ -122,6 +158,39 @@ class GitHubCollector:
                         metadata={"repo": repo, "kind": "readme", "model_mentioned": stem_short.lower() in readme_text.lower()},
                     )
                 )
+
+                # Follow up to 4 relevant relative .md docs (model-specific & Strix Halo guides) via raw GitHub URLs.
+                for rel_path in _select_linked_docs(readme_text, model, max_docs=4):
+                    doc_url = f"https://github.com/{repo}/blob/main/{rel_path}"
+                    if doc_url in seen_urls:
+                        continue
+                    raw_doc_url = f"https://raw.githubusercontent.com/{repo}/HEAD/{rel_path}"
+                    try:
+                        doc_key = f"ghraw:{raw_doc_url}"
+                        cached_doc = None if refresh else self.cache.get(doc_key)
+                        if cached_doc is not None:
+                            doc_text, dc_path, dc_hash = cached_doc.body, cached_doc.path, cached_doc.content_hash
+                        else:
+                            rd = self.client.get(raw_doc_url)
+                            if rd.status_code != 200 or not rd.text:
+                                continue
+                            saved_doc = self.cache.set(doc_key, raw_doc_url, rd.text, content_type="text/markdown")
+                            doc_text, dc_path, dc_hash = saved_doc.body, saved_doc.path, saved_doc.content_hash
+                        seen_urls.add(doc_url)
+                        docs.append(
+                            CollectedDocument(
+                                url=doc_url,
+                                source_type=SourceType.GITHUB,
+                                source_trust_tier=SourceTrustTier.OFFICIAL_ENGINE,
+                                title=f"{repo} {rel_path}",
+                                text=doc_text,
+                                raw_cache_path=dc_path,
+                                content_hash=dc_hash,
+                                metadata={"repo": repo, "kind": "linked_doc", "rel_path": rel_path},
+                            )
+                        )
+                    except httpx.HTTPError:
+                        continue
 
             try:
                 rel_data, c_path, c_hash = self._get_json(f"{GITHUB_API}/repos/{repo}/releases/latest", refresh=refresh)

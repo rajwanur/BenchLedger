@@ -248,6 +248,7 @@ def test_orchestrator_isolates_failures(tmp_path: Path) -> None:
         update={
             "modelinfo_cache_dir": tmp_path / "cache",
             "modelinfo_db_path": tmp_path / "db.sqlite",
+            "llm_search_expansion": False,
         }
     )
     # Fail all remote HTTP calls to prove fault isolation still saves search hits
@@ -263,3 +264,58 @@ def test_orchestrator_isolates_failures(tmp_path: Path) -> None:
     assert any(d.url == "https://example.org/bench" for d in result.documents)
     assert len(result.warnings) >= 1
     assert db.get_source_by_url("https://example.org/bench") is not None
+
+
+@respx.mock
+def test_github_collector_follows_linked_model_and_strix_docs(tmp_path: Path) -> None:
+    readme_md = "\n".join(
+        [
+            "# Strata",
+            "- [NemoChonk guide](docs/NEMOCHONK.md)",
+            "- [Strix Halo Linux](docs/STRIX_HALO.md)",
+            "- [Strix Halo Windows](docs/STRIX_HALO_WINDOWS.md)",
+            "- [Unrelated guide](docs/OTHER_MODEL.md)",
+        ]
+    )
+    respx.get("https://api.github.com/repos/Niko1221/Strata/readme").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "content": base64.b64encode(readme_md.encode("utf-8")).decode("ascii"),
+                "html_url": "https://github.com/Niko1221/Strata/blob/main/README.md",
+            },
+        )
+    )
+    respx.get("https://api.github.com/repos/Niko1221/Strata/releases/latest").mock(
+        return_value=httpx.Response(404)
+    )
+    respx.get("https://raw.githubusercontent.com/Niko1221/Strata/HEAD/docs/NEMOCHONK.md").mock(
+        return_value=httpx.Response(200, text="# NemoChonk Nano\nRTX 3090 benchmarks only.")
+    )
+    respx.get("https://raw.githubusercontent.com/Niko1221/Strata/HEAD/docs/STRIX_HALO.md").mock(
+        return_value=httpx.Response(200, text="# Strix Halo Linux\nUD-Q4_K_XL 50 tok/s.")
+    )
+    respx.get("https://raw.githubusercontent.com/Niko1221/Strata/HEAD/docs/STRIX_HALO_WINDOWS.md").mock(
+        return_value=httpx.Response(200, text="# Strix Halo Windows\nIQ3_S 44 tok/s.")
+    )
+    respx.get("https://api.github.com/search/issues").mock(
+        return_value=httpx.Response(200, json={"items": []})
+    )
+
+    model = ModelRecord(
+        hf_repo_id="mistralai/NemoChonk-Nano-95B-A7B-Preview",
+        display_name="NemoChonk-Nano-95B-A7B-Preview",
+        aliases=["NemoChonk Nano", "NemoChonk-Nano-95B-A7B-Preview"],
+    )
+    gh = GitHubCollector(DiskCache(tmp_path / "cache"))
+    docs, warns, _ = gh.collect(
+        model,
+        GitHubReposConfig(strix_halo_specialized=["Niko1221/Strata"], general_engines=[]),
+        keyword_engines=[],
+    )
+    assert not warns
+    urls = {d.url for d in docs}
+    assert "https://github.com/Niko1221/Strata/blob/main/docs/NEMOCHONK.md" in urls
+    assert "https://github.com/Niko1221/Strata/blob/main/docs/STRIX_HALO.md" in urls
+    assert "https://github.com/Niko1221/Strata/blob/main/docs/STRIX_HALO_WINDOWS.md" in urls
+    assert "https://github.com/Niko1221/Strata/blob/main/docs/OTHER_MODEL.md" not in urls

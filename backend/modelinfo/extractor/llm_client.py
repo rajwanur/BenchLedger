@@ -6,6 +6,7 @@ import json
 import re
 from typing import Any
 
+from modelinfo.cache import DiskCache
 from modelinfo.config import AppSettings
 from modelinfo.extractor.patterns import (
     clean_quant_label,
@@ -82,6 +83,22 @@ class LLMExtractor:
 
     def __init__(self, settings: AppSettings) -> None:
         self.settings = settings
+        self._client: Any | None = None
+
+    def _get_client(self) -> Any | None:
+        if self._client is not None:
+            return self._client
+        try:
+            from openai import OpenAI
+        except ImportError:
+            return None
+        self._client = OpenAI(
+            api_key=self.settings.llm_api_key or "local-no-key",
+            base_url=self.settings.llm_base_url or None,
+            timeout=40.0,
+            max_retries=1,
+        )
+        return self._client
 
     @property
     def enabled(self) -> bool:
@@ -92,6 +109,72 @@ class LLMExtractor:
         if self.settings.extractor_mode == "cloud_api":
             return bool(self.settings.llm_api_key)
         return bool(self.settings.llm_base_url)
+
+    def expand_search_queries(
+        self,
+        model: ModelRecord,
+        cache: DiskCache,
+        refresh: bool = False,
+    ) -> list[str]:
+        """Return up to 3 targeted Strix Halo search queries (cached per model, max 1 LLM call)."""
+        if not self.enabled:
+            return []
+        cache_key = f"llm_queries:{model.hf_repo_id}"
+        if not refresh:
+            cached = cache.get(cache_key)
+            if cached is not None:
+                try:
+                    data = json.loads(cached.body)
+                    if isinstance(data, list):
+                        return [str(q).strip()[:160] for q in data if str(q).strip()][:3]
+                except Exception:
+                    pass
+
+        client = self._get_client()
+        if client is None:
+            return []
+
+        alias_str = ", ".join(model.aliases or [model.display_name])
+        prompt = (
+            f"Target model: {model.hf_repo_id} (aliases: {alias_str}).\n"
+            "Return JSON {\"queries\": [ ... ]} with at most 3 concise web search queries "
+            "to find real AMD Strix Halo (Ryzen AI Max+ 395 / Radeon 8060S / gfx1151) LLM inference benchmarks "
+            "across emerging engines (Strata, Crucible, Gufo, Loom, Halogen, llama.cpp, Windows Vulkan). "
+            "Include any well-known alternate/family name (for example \"Mistral 5 Nano\" for NemoChonk-Nano). "
+            "Each query must be under 140 characters."
+        )
+        try:
+            resp = client.chat.completions.create(
+                model=self.settings.llm_model,
+                temperature=0.0,
+                response_format={"type": "json_object"},
+                messages=[
+                    {
+                        "role": "system",
+                        "content": "You generate concise search queries for finding Strix Halo LLM benchmarks. Respond with strict JSON only.",
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+            )
+            content = _strip_code_fences(resp.choices[0].message.content or "{}")
+            payload = json.loads(content)
+            raw_queries = payload.get("queries") if isinstance(payload, dict) else None
+            if not isinstance(raw_queries, list):
+                return []
+            queries: list[str] = []
+            seen: set[str] = set()
+            for item in raw_queries:
+                q = str(item).strip()[:160]
+                ql = q.lower()
+                if q and ql not in seen:
+                    seen.add(ql)
+                    queries.append(q)
+                if len(queries) >= 3:
+                    break
+            cache.set(cache_key, f"llm://queries/{model.hf_repo_id}", json.dumps(queries), content_type="application/json")
+            return queries
+        except Exception:
+            return []
 
     def extract(
         self,
@@ -104,16 +187,9 @@ class LLMExtractor:
     ) -> list[BenchmarkEntry]:
         if not self.enabled or not text.strip():
             return []
-        try:
-            from openai import OpenAI
-        except ImportError:
+        client = self._get_client()
+        if client is None:
             return []
-
-        client = OpenAI(
-            api_key=self.settings.llm_api_key or "local-no-key",
-            base_url=self.settings.llm_base_url or None,
-            timeout=60.0,
-        )
         try:
             resp = client.chat.completions.create(
                 model=self.settings.llm_model,

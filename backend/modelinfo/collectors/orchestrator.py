@@ -17,6 +17,7 @@ from modelinfo.collectors.strix_hubs import StrixHubsCollector
 from modelinfo.collectors.webpage import WebPageFetcher, extract_clean_text
 from modelinfo.config import RuntimeConfig
 from modelinfo.db import Database
+from modelinfo.extractor.llm_client import LLMExtractor
 from modelinfo.models import BenchmarkEntry, ModelRecord, SourceRecord, SourceTrustTier, SourceType
 from modelinfo.search import SearchProvider, build_search_provider
 
@@ -102,8 +103,20 @@ def collect_for_model(
         fetched_pages = 0
         fetched_windows_pages = 0
         _win_markers = ("windows", "vulkan", "lm studio", "lemonade", "adrenalin", "win11")
-        for template in cfg.sources.query_packs:
-            query = template.format(model=model.display_name)
+        queries_to_run = [template.format(model=model.display_name) for template in cfg.sources.query_packs]
+        extra_llm_queries: list[str] = []
+        if cfg.settings.llm_search_expansion:
+            extra_llm_queries = LLMExtractor(cfg.settings).expand_search_queries(
+                model, cache=cache, refresh=refresh
+            )
+            seen_q = {q.lower() for q in queries_to_run}
+            for eq in extra_llm_queries:
+                if eq.lower() not in seen_q:
+                    seen_q.add(eq.lower())
+                    queries_to_run.append(eq)
+        providers_status["llm_search_queries"] = extra_llm_queries
+
+        for query in queries_to_run:
             queries_executed += 1
             try:
                 hits = provider.search(query, limit=6)

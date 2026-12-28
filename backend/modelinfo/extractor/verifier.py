@@ -38,6 +38,16 @@ _TRUST_WEIGHT: dict[SourceTrustTier, float] = {
     SourceTrustTier.COMMUNITY_UNVERIFIED: 0.12,
 }
 
+_BENCHMARK_SIGNAL_RE = re.compile(
+    r"\b(?:tok/s|t/s|tps|tokens/s|tokens\s+per\s+second|prefill|decode|pp\d+|tg\d+|prompt\s+processing|generation)\b",
+    re.IGNORECASE,
+)
+
+
+def has_benchmark_signal(text: str) -> bool:
+    """True when text contains at least one number and a throughput/benchmark keyword."""
+    return bool(text and re.search(r"\d", text) and _BENCHMARK_SIGNAL_RE.search(text))
+
 
 def _norm_ws(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
@@ -202,8 +212,9 @@ def extract_from_document(
     source_id: int | None = None,
     llm_extractor: LLMExtractor | None = None,
     assume_model_match: bool = False,
+    allow_llm: bool = True,
 ) -> list[BenchmarkEntry]:
-    """Prefer verified LLM extraction when enabled; fall back to Tier 1 tables + Tier 2 heuristic."""
+    """Tier 1 deterministic tables first; Tier 2 LLM only when tables yield 0 and speed signals exist; heuristic fallback."""
     raw_blob = doc.text
     structured_drafts: list[BenchmarkEntry] = []
 
@@ -232,9 +243,25 @@ def extract_from_document(
             )
         )
 
+    md_table_drafts = extract_from_markdown_tables(
+        doc.text,
+        model=model,
+        source_url=doc.url,
+        trust_tier=doc.source_trust_tier,
+        source_id=source_id,
+        published_at=doc.published_at,
+        assume_model_match=assume_model_match,
+    )
+    tier1_verified = [
+        c
+        for d in (*structured_drafts, *md_table_drafts)
+        if (c := verify_entry(d, raw_blob, model, cfg.hardware)) is not None
+    ]
+    if tier1_verified:
+        return deduplicate_entries(tier1_verified)
+
     extractor = llm_extractor if llm_extractor is not None else LLMExtractor(cfg.settings)
-    llm_verified: list[BenchmarkEntry] = []
-    if extractor.enabled and doc_mentions_model:
+    if allow_llm and extractor.enabled and has_benchmark_signal(raw_blob):
         llm_drafts = extractor.extract(
             doc.text,
             model=model,
@@ -243,46 +270,26 @@ def extract_from_document(
             source_id=source_id,
             published_at=doc.published_at,
         )
-        for draft in llm_drafts:
-            checked = verify_entry(draft, raw_blob, model, cfg.hardware)
-            if checked is not None:
-                llm_verified.append(checked)
-
-    if llm_verified:
-        verified_tables = [
+        llm_verified = [
             c
-            for d in structured_drafts
-            if (c := verify_entry(d, raw_blob, model, cfg.hardware)) is not None
+            for draft in llm_drafts
+            if (c := verify_entry(draft, raw_blob, model, cfg.hardware)) is not None
         ]
-        return deduplicate_entries(verified_tables + llm_verified)
+        if llm_verified:
+            return deduplicate_entries(llm_verified)
 
-    fallback_drafts: list[BenchmarkEntry] = list(structured_drafts)
-    fallback_drafts.extend(
-        extract_from_markdown_tables(
-            doc.text,
-            model=model,
-            source_url=doc.url,
-            trust_tier=doc.source_trust_tier,
-            source_id=source_id,
-            published_at=doc.published_at,
-            assume_model_match=assume_model_match,
-        )
+    heuristic_drafts = extract_heuristic(
+        doc.text,
+        model=model,
+        source_url=doc.url,
+        trust_tier=doc.source_trust_tier,
+        source_id=source_id,
+        published_at=doc.published_at,
+        assume_model_match=assume_model_match,
     )
-    fallback_drafts.extend(
-        extract_heuristic(
-            doc.text,
-            model=model,
-            source_url=doc.url,
-            trust_tier=doc.source_trust_tier,
-            source_id=source_id,
-            published_at=doc.published_at,
-            assume_model_match=assume_model_match,
-        )
-    )
-
     verified = [
         c
-        for d in fallback_drafts
+        for d in heuristic_drafts
         if (c := verify_entry(d, raw_blob, model, cfg.hardware)) is not None
     ]
     return deduplicate_entries(verified)

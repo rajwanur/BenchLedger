@@ -292,3 +292,102 @@ def test_verifier_rejects_zero_speed_and_infers_engine_from_url() -> None:
     assert checked.engine == EngineName.CRUCIBLE
     assert checked.hardware_match == HardwareMatch.EXACT_STRIX_HALO
     assert checked.quantization is None
+
+
+def test_tier1_first_skips_llm_and_respects_signal_and_allow_llm() -> None:
+    cfg = _heuristic_cfg()
+
+    class _SpyLLM:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        @property
+        def enabled(self) -> bool:
+            return True
+
+        def extract(self, *args, **kwargs):
+            self.calls += 1
+            return []
+
+    # 1. Markdown table doc already parsed by Tier 1 -> LLM is NOT called.
+    spy = _SpyLLM()
+    table_doc = CollectedDocument(
+        url="https://www.reddit.com/r/StrixHalo/comments/1ytdr0v/",
+        source_type=SourceType.REDDIT,
+        source_trust_tier=SourceTrustTier.VERIFIED_CURATED,
+        text=(FIXTURES / "reddit_strix_table.md").read_text(encoding="utf-8"),
+    )
+    entries = extract_from_document(table_doc, _muse_model(), cfg, llm_extractor=spy)
+    assert len(entries) == 3
+    assert spy.calls == 0
+
+    # 2. Document mentioning model with NO speed/benchmark signal -> LLM is NOT called.
+    no_signal_doc = CollectedDocument(
+        url="https://example.com/overview",
+        source_type=SourceType.SEARXNG_WEB,
+        text="Muse-Glimmer-30B is an open-weight model released with Apache-2.0 license and vision support.",
+    )
+    assert extract_from_document(no_signal_doc, _muse_model(), cfg, llm_extractor=spy) == []
+    assert spy.calls == 0
+
+    # 3. Prose with speed signal and allow_llm=False -> skips LLM, runs heuristic fallback.
+    prose_doc = CollectedDocument(
+        url="https://example.com/compare",
+        source_type=SourceType.SEARXNG_WEB,
+        text=(FIXTURES / "dflash2_vs_vanilla.txt").read_text(encoding="utf-8"),
+    )
+    h_entries = extract_from_document(prose_doc, _muse_model(), cfg, llm_extractor=spy, allow_llm=False)
+    assert len(h_entries) == 3
+    assert spy.calls == 0
+
+    # 4. Same prose with allow_llm=True -> calls LLM once (and falls back to heuristic since spy returns []).
+    h_entries2 = extract_from_document(prose_doc, _muse_model(), cfg, llm_extractor=spy, allow_llm=True)
+    assert len(h_entries2) == 3
+    assert spy.calls == 1
+
+
+def test_expand_search_queries_caches_and_caps_to_three(tmp_path: Path) -> None:
+    import json
+    from types import SimpleNamespace
+
+    from modelinfo.cache import DiskCache
+    from modelinfo.config import AppSettings
+    from modelinfo.extractor.llm_client import LLMExtractor
+
+    settings = AppSettings(
+        extractor_mode="cloud_api",
+        llm_api_key="sk-test",
+        llm_model="test-model",
+    )
+    extractor = LLMExtractor(settings)
+    calls = 0
+
+    class _FakeCompletions:
+        def create(self, **kwargs):
+            nonlocal calls
+            calls += 1
+            payload = {
+                "queries": [
+                    '"NemoChonk Nano" "Strix Halo" Strata',
+                    '"Mistral 5 Nano" gfx1151 Crucible benchmark',
+                    '"NemoChonk-Nano" Windows Vulkan tok/s',
+                    "extra fourth query should be dropped",
+                ]
+            }
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload)))]
+            )
+
+    extractor._client = SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions()))
+    cache = DiskCache(tmp_path / "cache")
+    model = ModelRecord(
+        hf_repo_id="mistralai/NemoChonk-Nano-95B-A7B-Preview",
+        display_name="NemoChonk-Nano-95B-A7B-Preview",
+        aliases=["NemoChonk Nano", "NemoChonk-Nano-95B-A7B-Preview"],
+    )
+
+    q1 = extractor.expand_search_queries(model, cache=cache)
+    q2 = extractor.expand_search_queries(model, cache=cache)
+    assert len(q1) == 3
+    assert q1 == q2
+    assert calls == 1

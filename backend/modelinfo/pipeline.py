@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -10,9 +11,17 @@ from pydantic import BaseModel, Field
 from modelinfo.collectors.orchestrator import collect_for_model, persist_documents
 from modelinfo.config import RuntimeConfig
 from modelinfo.db import Database
-from modelinfo.extractor.verifier import deduplicate_entries, extract_from_document, verify_entry
+from modelinfo.extractor.llm_client import LLMExtractor
+from modelinfo.extractor.patterns import document_mentions_model
+from modelinfo.extractor.tables import extract_from_markdown_tables, extract_from_structured_tables
+from modelinfo.extractor.verifier import (
+    deduplicate_entries,
+    extract_from_document,
+    has_benchmark_signal,
+    verify_entry,
+)
 from modelinfo.hf_profiler import HFProfiler
-from modelinfo.models import BenchmarkEntry, ModelRecord, ResearchRun, utc_now
+from modelinfo.models import BenchmarkEntry, ModelRecord, ResearchRun, SourceTrustTier, utc_now
 from modelinfo.reporting.markdown import render_model_report, save_report
 from modelinfo.search import SearchProvider
 
@@ -70,11 +79,110 @@ def research_model(
                 structured_urls.add(checked.source_url)
 
     docs_to_extract = [doc for doc in col_res.documents if doc.url not in structured_urls]
+    llm_extractor = LLMExtractor(cfg.settings)
+    trust_rank = {
+        SourceTrustTier.VERIFIED_CURATED: 0,
+        SourceTrustTier.OFFICIAL_ENGINE: 1,
+        SourceTrustTier.LEADERBOARD: 2,
+        SourceTrustTier.COMMUNITY_MEASURED: 3,
+        SourceTrustTier.COMMUNITY_UNVERIFIED: 4,
+    }
+
+    # Fast deterministic pass first: collect Tier 1 table hits and identify prose docs eligible for LLM fallback.
+    llm_candidates = []
+    done_count = 0
     _report(f"Extracting benchmarks (0/{len(docs_to_extract)} documents)...")
-    for idx, doc in enumerate(docs_to_extract, start=1):
+    for doc in docs_to_extract:
         src_id = url_to_source_id.get(doc.url)
-        extracted_all.extend(extract_from_document(doc, model, cfg, source_id=src_id))
-        _report(f"Extracting benchmarks ({idx}/{len(docs_to_extract)} documents)...")
+        raw_blob = doc.text
+        if doc.tables:
+            raw_blob = f"{doc.text}\n" + "\n".join(
+                " | ".join(f"{k}: {v}" for k, v in r.items()) for r in doc.tables
+            )
+        if not document_mentions_model(raw_blob, model):
+            done_count += 1
+            continue
+
+        t1_drafts: list[BenchmarkEntry] = []
+        if doc.tables:
+            t1_drafts.extend(
+                extract_from_structured_tables(
+                    doc.tables,
+                    model=model,
+                    source_url=doc.url,
+                    trust_tier=doc.source_trust_tier,
+                    source_id=src_id,
+                    published_at=doc.published_at,
+                    doc_context=doc.text[:800],
+                )
+            )
+        t1_drafts.extend(
+            extract_from_markdown_tables(
+                doc.text,
+                model=model,
+                source_url=doc.url,
+                trust_tier=doc.source_trust_tier,
+                source_id=src_id,
+                published_at=doc.published_at,
+            )
+        )
+        t1_verified = [
+            c
+            for d in t1_drafts
+            if (c := verify_entry(d, raw_blob, model, cfg.hardware)) is not None
+        ]
+        if t1_verified:
+            extracted_all.extend(deduplicate_entries(t1_verified))
+            done_count += 1
+            _report(f"Extracting benchmarks ({done_count}/{len(docs_to_extract)} documents)...")
+            continue
+
+        if llm_extractor.enabled and has_benchmark_signal(raw_blob):
+            llm_candidates.append((doc, src_id))
+        else:
+            extracted_all.extend(
+                extract_from_document(doc, model, cfg, source_id=src_id, llm_extractor=llm_extractor, allow_llm=False)
+            )
+            done_count += 1
+            _report(f"Extracting benchmarks ({done_count}/{len(docs_to_extract)} documents)...")
+
+    if llm_candidates:
+        llm_candidates.sort(
+            key=lambda pair: (trust_rank.get(pair[0].source_trust_tier, 9), -len(pair[0].text or ""))
+        )
+        max_calls = max(0, cfg.settings.llm_max_calls_per_run)
+        to_llm = llm_candidates[:max_calls]
+        overflow = llm_candidates[max_calls:]
+
+        for doc, src_id in overflow:
+            extracted_all.extend(
+                extract_from_document(doc, model, cfg, source_id=src_id, llm_extractor=llm_extractor, allow_llm=False)
+            )
+            done_count += 1
+        _report(f"Extracting benchmarks ({done_count}/{len(docs_to_extract)} documents; running {len(to_llm)} LLM checks)...")
+
+        if to_llm:
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                futures = [
+                    pool.submit(
+                        extract_from_document,
+                        doc,
+                        model,
+                        cfg,
+                        src_id,
+                        llm_extractor,
+                        False,
+                        True,
+                    )
+                    for doc, src_id in to_llm
+                ]
+                for fut in as_completed(futures):
+                    try:
+                        extracted_all.extend(fut.result())
+                    except Exception as exc:
+                        warnings.append(f"Document extraction failed: {type(exc).__name__}")
+                    done_count += 1
+                    _report(f"Extracting benchmarks ({done_count}/{len(docs_to_extract)} documents)...")
 
     deduped = deduplicate_entries(extracted_all)
     existing = db.get_benchmarks_for_model(model_id)
