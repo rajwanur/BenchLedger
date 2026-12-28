@@ -1,0 +1,2 @@
+Just tested Crucible on Linux ROCm with UD-Q4_K_XL and DFlash 2: pp512 1350 tok/s, tg128 64.2 tok/s on Strix Halo 128GB.
+`crucible-server --model muse-glimmer-30b.gguf --dflash2 draft.gguf`

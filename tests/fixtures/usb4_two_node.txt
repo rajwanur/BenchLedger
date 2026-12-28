@@ -1,0 +1,1 @@
+Running strix-halo-engine-lab on 2x Strix Halo USB4 pair (Linux ROCm) Q4_K_M gives 19.5 tok/s tg and 620 tok/s pp.

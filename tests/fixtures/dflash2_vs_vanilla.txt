@@ -1,0 +1,9 @@
+Muse-Glimmer-30B on Strix Halo 128GB Windows 11 Vulkan with Q4_K_M vanilla gets 17 tok/s decode and pp512 810 tok/s.
+
+---
+
+Muse-Glimmer-30B on Strix Halo 128GB Linux ROCm using Gufo with 4-bit quantization and DFlash 2 hits 70 tok/s decode and 1200 tok/s prefill.
+
+---
+
+Claim: Muse-Glimmer-30B hits 70 tok/s single user on Strix Halo Windows Q4_K_M!

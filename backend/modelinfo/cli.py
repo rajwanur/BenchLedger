@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from urllib.parse import urlparse
 
 import typer
@@ -11,6 +12,7 @@ from rich.table import Table
 
 from modelinfo.cache import DiskCache
 from modelinfo.collectors.github import GitHubCollector
+from modelinfo.collectors.manual import ingest_manual_evidence
 from modelinfo.collectors.orchestrator import collect_for_model
 from modelinfo.config import load_runtime_config
 from modelinfo.db import Database
@@ -295,6 +297,76 @@ def collect_cmd(
     console.print(table)
     for warn in result.warnings:
         console.print(f"[yellow]Warning:[/yellow] {warn}")
+
+
+@app.command("ingest")
+def ingest_cmd(
+    query: str = typer.Argument(..., help="Hugging Face repo ID or model search name."),
+    file: Path | None = typer.Option(None, "--file", help="Path to a text/markdown file with Discord notes."),
+    text: str | None = typer.Option(None, "--text", help="Inline snippet text to ingest."),
+    channel: str = typer.Option("", "--channel", help="Optional Discord channel or source label."),
+    author: str = typer.Option("", "--author", help="Optional author handle."),
+    url: str = typer.Option("", "--url", help="Optional reference URL."),
+) -> None:
+    """Ingest manual Discord notes or benchmark snippets through the verifier."""
+    import sys
+
+    if file is not None:
+        raw_text = file.read_text(encoding="utf-8")
+    elif text is not None:
+        raw_text = text
+    elif not sys.stdin.isatty():
+        raw_text = sys.stdin.read()
+    else:
+        console.print("[red]Provide --file, --text, or pipe snippet content via stdin.[/red]")
+        raise typer.Exit(code=1)
+
+    cfg = load_runtime_config()
+    db = Database(cfg.settings.modelinfo_db_path)
+    db.initialize()
+    model = db.get_model_by_repo(query)
+    if model is None:
+        with HFProfiler(hf_token=cfg.settings.hf_token) as profiler:
+            res = profiler.profile_model(query, quantizers=cfg.sources.hf_quantizers)
+        model = res.model
+        model.last_researched_at = utc_now()
+        model.id = db.upsert_model(model)
+        db.replace_model_artifacts(model.id, res.artifacts)
+
+    source, entries = ingest_manual_evidence(
+        db=db,
+        model=model,
+        cfg=cfg,
+        text=raw_text,
+        channel=channel,
+        author=author,
+        url=url,
+    )
+    console.print(f"[green]Saved manual source:[/green] {source.url} ({len(entries)} verified entries)")
+    if entries:
+        tbl = Table(title="Extracted & Verified Entries", show_header=True)
+        tbl.add_column("Engine")
+        tbl.add_column("OS / Backend")
+        tbl.add_column("Quant")
+        tbl.add_column("Spec")
+        tbl.add_column("Mode / Nodes")
+        tbl.add_column("PP / TG tok/s", justify="right")
+        tbl.add_column("Flag")
+        tbl.add_column("Conf", justify="right")
+        for e in entries:
+            pp = f"{e.prefill_tok_s:.0f}" if e.prefill_tok_s is not None else "-"
+            tg = f"{e.decode_tok_s_single:.1f}" if e.decode_tok_s_single is not None else "-"
+            tbl.add_row(
+                e.engine.value,
+                f"{e.os.value} / {e.backend.value}",
+                e.quantization or "unknown",
+                e.spec_decoding_method.value,
+                f"{e.memory_mode.value} ({e.node_count}n)",
+                f"{pp} / {tg}",
+                e.physics_flag.value,
+                f"{e.confidence_score:.2f}",
+            )
+        console.print(tbl)
 
 
 if __name__ == "__main__":

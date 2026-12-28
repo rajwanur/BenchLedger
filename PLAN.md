@@ -313,12 +313,10 @@ Modelinfo/
 - [x] Implement `collectors/strix_hubs.py` (HTML table parser), `collectors/reddit.py` (curated `1ytdr0v` + nested comments + OAuth/RSS fallback), `collectors/github.py`, `collectors/feeds.py`, `collectors/webpage.py`, and fault-isolated `collectors/orchestrator.py`.
 - [x] Added `modelinfo health` and `modelinfo collect` CLI commands with mocked `respx` tests.
 
-### Phase 3 — Two-Tier Parsing, Verification & Manual Discord Inbox
-- Implement `extractor/heuristic.py` (Tier 1 Markdown/table parsers + zero-LLM Tier 2 fallback).
-- Implement `extractor/llm_client.py` + `prompts.py` (pluggable `cloud_api` / `local_openai_compat` reader).
-- Implement `extractor/verifier.py` (verbatim quote check, numeric checks, dedup, physics/SSD-streaming/USB4 flags).
-- Implement `collectors/manual.py` (`modelinfo ingest`) for Discord text/markdown snippets.
-- **Exit criteria:** Golden fixture tests pass (including vanilla vs. DFlash 2 separation, Windows vs. Linux separation, SSD streaming vs. full RAM, and 1-node vs. 2-node USB4).
+### Phase 3 — Two-Tier Parsing, Verification & Manual Discord Inbox *(Complete)*
+- [x] Implement `extractor/patterns.py`, `extractor/tables.py` (Tier 1 Markdown/HTML table parser), and `extractor/heuristic.py` (Tier 2 zero-LLM fallback).
+- [x] Implement `extractor/prompts.py` + `extractor/llm_client.py` (pluggable `cloud_api` / `local_openai_compat` reader) and `extractor/verifier.py` (verbatim quote/number check, deduplicator, physics/SSD/USB4 flagging).
+- [x] Implement `collectors/manual.py` + `modelinfo ingest` CLI command with golden fixture tests.
 
 ### Phase 4 — Decision Engine, Markdown Reports & CLI
 - Implement `reporting/analyzer.py`, `reporting/manifest.py` (including NAS vs. local NVMe placement), and `reporting/markdown.py`.
