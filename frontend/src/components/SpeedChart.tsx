@@ -9,6 +9,7 @@ interface SpeedChartProps {
 
 const ENGINE_COLORS: Record<string, string> = {
   crucible: '#22d3ee',
+  loom: '#38bdf8',
   gufo: '#34d399',
   strata: '#fbbf24',
   strix_halo_engine_lab: '#a78bfa',

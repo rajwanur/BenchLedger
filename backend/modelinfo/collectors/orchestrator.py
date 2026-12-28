@@ -10,17 +10,19 @@ from modelinfo.cache import DiskCache
 from modelinfo.collectors.base import CollectedDocument
 from modelinfo.collectors.feeds import FeedsCollector
 from modelinfo.collectors.github import GitHubCollector
+from modelinfo.collectors.gufo_loom import GufoCollector, LoomCollector
 from modelinfo.collectors.reddit import RedditCollector
 from modelinfo.collectors.strix_hubs import StrixHubsCollector
 from modelinfo.collectors.webpage import WebPageFetcher, extract_clean_text
 from modelinfo.config import RuntimeConfig
 from modelinfo.db import Database
-from modelinfo.models import ModelRecord, SourceRecord, SourceTrustTier, SourceType
+from modelinfo.models import BenchmarkEntry, ModelRecord, SourceRecord, SourceTrustTier, SourceType
 from modelinfo.search import SearchProvider, build_search_provider
 
 
 class CollectionResult(BaseModel):
     documents: list[CollectedDocument] = Field(default_factory=list)
+    pre_extracted_entries: list[BenchmarkEntry] = Field(default_factory=list)
     providers_status: dict[str, Any] = Field(default_factory=dict)
     queries_executed: int = 0
     warnings: list[str] = Field(default_factory=list)
@@ -60,9 +62,23 @@ def collect_for_model(
     provider = search_provider or build_search_provider(cfg.settings)
 
     all_docs: list[CollectedDocument] = []
+    pre_extracted: list[BenchmarkEntry] = []
     warnings: list[str] = []
     providers_status: dict[str, Any] = {}
     queries_executed = 0
+
+    # 0. First-class deterministic collectors: Gufo & Loom official benchmarks
+    gufo_docs, gufo_entries, gufo_warns = GufoCollector(cache=cache).collect(model, refresh=refresh)
+    all_docs.extend(gufo_docs)
+    pre_extracted.extend(gufo_entries)
+    warnings.extend(gufo_warns)
+    providers_status["gufo"] = {"docs": len(gufo_docs), "entries": len(gufo_entries), "warnings": len(gufo_warns)}
+
+    loom_docs, loom_entries, loom_warns = LoomCollector(cache=cache).collect(model, refresh=refresh)
+    all_docs.extend(loom_docs)
+    pre_extracted.extend(loom_entries)
+    warnings.extend(loom_warns)
+    providers_status["loom"] = {"docs": len(loom_docs), "entries": len(loom_entries), "warnings": len(loom_warns)}
 
     # 1. Search healthcheck + query pack discovery (fetch real page text for top hits)
     search_health = provider.healthcheck()
@@ -155,10 +171,15 @@ def collect_for_model(
     warnings.extend(feed_warns)
     providers_status["rss_feeds"] = {"docs": len(feed_docs), "warnings": len(feed_warns)}
 
-    persist_documents(db, all_docs)
+    url_to_id = persist_documents(db, all_docs)
+    resolved_pre = [
+        e.model_copy(update={"source_id": url_to_id.get(e.source_url or "")})
+        for e in pre_extracted
+    ]
 
     return CollectionResult(
         documents=all_docs,
+        pre_extracted_entries=resolved_pre,
         providers_status=providers_status,
         queries_executed=queries_executed,
         warnings=warnings,

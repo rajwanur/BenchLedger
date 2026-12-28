@@ -52,6 +52,7 @@ class OSType(StrEnum):
 
 class EngineName(StrEnum):
     GUFO = "gufo"
+    LOOM = "loom"
     CRUCIBLE = "crucible"
     STRATA = "strata"
     STRIX_HALO_ENGINE_LAB = "strix_halo_engine_lab"

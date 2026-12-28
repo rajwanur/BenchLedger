@@ -11,6 +11,9 @@ strix_hubs:
   - name: gufo_blog
     url: "https://gufo.blog/"
     trust_tier: official_engine
+  - name: loom_dev
+    url: "https://loom-fun.dev/models.html"
+    trust_tier: official_engine
 
 curated_threads:
   - name: reddit_strixhalo_1ytdr0v
@@ -32,6 +35,7 @@ reddit:
 github_repos:
   strix_halo_specialized:
     - "gufo-org/gufo"
+    - "ROCm/hrx-system"
     - "jaedync/crucible-strix-halo"
     - "hyukudan/strix-halo-engine-lab"
     - "Niko1221/Strata"
@@ -65,7 +69,7 @@ rss_feeds:
 
 query_packs:
   - '"{model}" ("Strix Halo" OR "AI Max+ 395" OR "395" OR "gfx1151")'
-  - '"{model}" ("gufo" OR "crucible" OR "strata" OR "halogen" OR "radiance" OR "strix-halo-engine-lab")'
+  - '"{model}" ("gufo" OR "loom" OR "crucible" OR "strata" OR "halogen" OR "radiance" OR "strix-halo-engine-lab")'
   - '"{model}" ("llama.cpp" OR "ik_llama.cpp" OR "vLLM" OR "SGLang" OR "Lemonade") (tok/s OR "t/s" OR benchmark OR pp512 OR tg128)'
   - '"{model}" ("DFlash" OR "DFlash 2" OR "speculative decoding" OR "EAGLE" OR "MTP")'
   - '"{model}" ("SSD streaming" OR "NVMe" OR "USB4") Strix Halo'

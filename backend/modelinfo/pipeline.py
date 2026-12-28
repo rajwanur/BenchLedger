@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from modelinfo.collectors.orchestrator import collect_for_model, persist_documents
 from modelinfo.config import RuntimeConfig
 from modelinfo.db import Database
-from modelinfo.extractor.verifier import deduplicate_entries, extract_from_document
+from modelinfo.extractor.verifier import deduplicate_entries, extract_from_document, verify_entry
 from modelinfo.hf_profiler import HFProfiler
 from modelinfo.models import BenchmarkEntry, ModelRecord, ResearchRun, utc_now
 from modelinfo.reporting.markdown import render_model_report, save_report
@@ -53,7 +53,18 @@ def research_model(
     url_to_source_id = persist_documents(db, col_res.documents)
 
     extracted_all: list[BenchmarkEntry] = []
+    structured_urls: set[str] = set()
+    for pre in col_res.pre_extracted_entries:
+        checked = verify_entry(pre, pre.evidence_quote or "", model, cfg.hardware, require_quote_in_text=False)
+        if checked is not None:
+            extracted_all.append(checked)
+            if checked.source_url:
+                structured_urls.add(checked.source_url)
+
     for doc in col_res.documents:
+        # Skip redundant LLM extraction for documents already parsed deterministically
+        if doc.url in structured_urls:
+            continue
         src_id = url_to_source_id.get(doc.url)
         extracted_all.extend(extract_from_document(doc, model, cfg, source_id=src_id))
 

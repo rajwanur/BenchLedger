@@ -18,6 +18,7 @@ ENGINE_PATTERNS: list[tuple[re.Pattern[str], EngineName]] = [
     (re.compile(r"\bik[-_\s]?llama\.cpp\b|\bik_llama\b", re.I), EngineName.IK_LLAMA_CPP),
     (re.compile(r"\bllama\.cpp\b|\bllama[-_\s]?(?:server|bench)\b", re.I), EngineName.LLAMA_CPP),
     (re.compile(r"\bgufo\b", re.I), EngineName.GUFO),
+    (re.compile(r"\bloom\b|\bhrx[-_]?loom\b|\bloom[-_]?serve\b", re.I), EngineName.LOOM),
     (re.compile(r"\bcrucible\b", re.I), EngineName.CRUCIBLE),
     (re.compile(r"\bstrata\b", re.I), EngineName.STRATA),
     (re.compile(r"\bhalogen\b", re.I), EngineName.HALOGEN),
@@ -37,6 +38,9 @@ _URL_ENGINE_MAP: tuple[tuple[str, EngineName], ...] = (
     ("/strata/", EngineName.STRATA),
     ("gufo-org/gufo", EngineName.GUFO),
     ("gufo.blog", EngineName.GUFO),
+    ("loom-fun.dev", EngineName.LOOM),
+    ("huggingface.co/loom-fun", EngineName.LOOM),
+    ("rocm/hrx-system", EngineName.LOOM),
     ("ggml-org/llama.cpp", EngineName.LLAMA_CPP),
     ("ik_llama.cpp", EngineName.IK_LLAMA_CPP),
     ("vllm-project/vllm", EngineName.VLLM),
@@ -53,6 +57,8 @@ _URL_STRIX_HALO_MARKERS: tuple[str, ...] = (
     "r/strixhalo",
     "gufo.blog",
     "gufo-org/gufo",
+    "loom-fun.dev",
+    "huggingface.co/loom-fun",
 )
 
 QUANT_RE = re.compile(
@@ -68,6 +74,7 @@ CONCURRENCY_RE = re.compile(r"\b(\d+)\s*(?:concurrent\s*)?(?:users?|reqs?|reques
 _OTHER_GPU_RE = re.compile(
     r"\brtx\s*\d{3,4}(?:\s*ti|\s*pro)?\b|\bgtx\s*\d{3,4}\b|\btesla\s*[pvta]\d+\b"
     r"|\brx\s*[6789]\d{3}(?:\s*xt|\s*xtx)?\b|\br9700\b|\bintel\s*arc\b|\barc\s*pro\b|\bb70\b"
+    r"|\b(?:780m|890m|gfx1150|gfx1103|gfx1201)\b"
     r"|\b(?:5060|5070|5080|5090|4060|4070|4080|4090|3090)(?:\s*ti)?\b|\bcuda\b|\bh100\b|\ba100\b|\bgeforce\b",
     re.I,
 )

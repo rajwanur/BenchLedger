@@ -25,7 +25,7 @@ Unless overridden in `config/hardware_profile.yaml`, evaluate all models and ben
 
 First-class engine identifiers recognized by schemas, parsers, and query packs:
 
-- Strix-Halo-specialized / emerging engines: `gufo` (`gufo-org/gufo`), `crucible` (`jaedync/crucible-strix-halo`), `strata` (`Niko1221/Strata`), `strix_halo_engine_lab` (`hyukudan/strix-halo-engine-lab`), `halogen`, `radiance`
+- Strix-Halo-specialized / emerging engines: `gufo` (`gufo-org/gufo`), `loom` (`loom-fun.dev`, `ROCm/hrx-system`, `huggingface.co/loom-fun`), `crucible` (`jaedync/crucible-strix-halo`), `strata` (`Niko1221/Strata`), `strix_halo_engine_lab` (`hyukudan/strix-halo-engine-lab`), `halogen`, `radiance`
 - General engines: `llama.cpp`, `ik_llama.cpp`, `vllm`, `sglang`, `lemonade`, `ollama`, `lm_studio`, `koboldcpp`, `other`
 
 ## 4. Core Engineering & Data-Integrity Rules
