@@ -135,6 +135,36 @@ def test_supported_hardware_table_is_not_a_benchmark_table() -> None:
     assert entries == [], [(e.engine.value, e.prefill_tok_s, e.evidence_quote) for e in entries]
 
 
+def test_speed_cells_in_time_units_are_not_tokens_per_second() -> None:
+    # Wall-clock latencies from the Halogen comparison table were stored as tok/s.
+    assert parse_speed_cell("**57.9 s**") is None
+    assert parse_speed_cell("8.1 s") is None
+    assert parse_speed_cell("**19 s**") is None
+    assert parse_speed_cell("**2.1 s** (first token in **1.2 s**)") is None
+    assert parse_speed_cell("6.8 min") is None
+    assert parse_speed_cell("410 ms") is None
+
+    # Genuine rates and unit-less table cells keep parsing.
+    assert parse_speed_cell("**566 t/s**") == 566.0
+    assert parse_speed_cell("**100 tok/s** writing code") == 100.0
+    assert parse_speed_cell("31.71") == 31.71
+    assert parse_speed_cell("`662` → **`1,204`** (**+82%**)") == 1204.0
+
+
+def test_seconds_comparison_rows_do_not_become_benchmarks() -> None:
+    cfg = _heuristic_cfg()
+    entries = extract_from_document(
+        _readme_doc("halogen_server_readme_excerpt.md", HALOGEN_SERVER_URL),
+        _qwen38_27b(),
+        cfg,
+        source_id=1,
+    )
+    assert not any(e.prefill_tok_s in (57.9, 84.0, 133.7) for e in entries)
+    assert not any("KyaniteLabs" in (e.evidence_quote or "") or "q38rocm" in (e.evidence_quote or "") for e in entries)
+    # The genuine decode table for the model Halogen actually serves still yields its rows.
+    assert {e.decode_tok_s_single for e in entries if e.engine == EngineName.HALOGEN} >= {31.71, 26.88, 10.58}
+
+
 def test_speed_column_headers_observed_in_real_sources() -> None:
     from modelinfo.extractor.tables import _speed_col_kind
 

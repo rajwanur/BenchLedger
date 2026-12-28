@@ -73,6 +73,9 @@ QUANT_RE = re.compile(
 BIT_QUANT_RE = re.compile(r"\b(2|3|4|5|6|8)[-\s]?bit\b", re.I)
 
 NUM_RE = re.compile(r"(\d+(?:\.\d+)?)")
+# A cell whose number carries a time unit ("57.9 s", "410 ms") is a latency, not a rate, whatever its header says.
+_LATENCY_CELL_RE = re.compile(r"\d\s*(?:milliseconds?|ms|minutes?|mins?|seconds?|secs?|s)\b", re.I)
+_RATE_CELL_RE = re.compile(r"\d\s*(?:tok(?:en)?s?|t)\s*(?:/\s*s|per\s+second)\b", re.I)
 CONTEXT_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*([kK])\b|\b(ctx|context)\s*[:=]?\s*(\d{3,7})\b", re.I)
 CONCURRENCY_RE = re.compile(r"\b(\d+)\s*(?:concurrent\s*)?(?:users?|reqs?|requests?|streams?|slots?)\b", re.I)
 
@@ -277,6 +280,8 @@ def parse_speed_cell(cell: str) -> float | None:
         if arrow in target:
             target = target.rsplit(arrow, 1)[1]
     target = re.sub(r"\([^)]*\)", " ", target)
+    if _LATENCY_CELL_RE.search(target) and not _RATE_CELL_RE.search(target):
+        return None
     target = re.sub(r"[*`\\]", "", target)
     target = re.sub(
         r"\b(?:EXL[23](?:\s+\d+(?:\.\d+)?(?:\s*(?:SAGE|bpw))?)?|\d+(?:\.\d+)?\s*bpw|BF16|FP16|F16|FP8|Q\d[A-Z0-9_]*|IQ\d[A-Z0-9_]*|\d+[kKmM])\b",
