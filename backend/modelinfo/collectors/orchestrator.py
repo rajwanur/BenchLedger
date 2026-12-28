@@ -13,6 +13,7 @@ from modelinfo.collectors.github import GitHubCollector
 from modelinfo.collectors.gufo_loom import GufoCollector, LoomCollector
 from modelinfo.collectors.halogen_arena import HalogenCollector, RadeonArenaCollector
 from modelinfo.collectors.reddit import RedditCollector
+from modelinfo.collectors.strix_benchmarks import StrixBenchmarksCollector
 from modelinfo.collectors.strix_hubs import StrixHubsCollector
 from modelinfo.collectors.webpage import WebPageFetcher, extract_clean_text
 from modelinfo.config import RuntimeConfig
@@ -93,6 +94,15 @@ def collect_for_model(
     pre_extracted.extend(arena_entries)
     warnings.extend(arena_warns)
     providers_status["radeon_arena"] = {"docs": len(arena_docs), "entries": len(arena_entries), "warnings": len(arena_warns)}
+
+    sb_docs, sb_entries, sb_warns = StrixBenchmarksCollector(
+        cache=cache,
+        github_token=cfg.settings.github_token,
+    ).collect(model, refresh=refresh)
+    all_docs.extend(sb_docs)
+    pre_extracted.extend(sb_entries)
+    warnings.extend(sb_warns)
+    providers_status["strix_benchmarks"] = {"docs": len(sb_docs), "entries": len(sb_entries), "warnings": len(sb_warns)}
 
     # 1. Search healthcheck + query pack discovery (fetch real page text for top hits)
     search_health = provider.healthcheck()

@@ -53,7 +53,7 @@ First-class engine identifiers recognized by schemas, parsers, and query packs:
      - For `node_count > 1`, tag `multi_node_usb4` and isolate from single-node rankings.
 
 4. **Two-Tier Extraction Rule**
-   - **Tier 1 (Deterministic Parsers — zero LLM):** Always use direct structured parsers for Hugging Face Hub API, `radeon-arena.com/data/bundle.json` (`radeon-arena.com/strix/leaderboard`), `loom-fun.dev/assets/loom-data.js`, `peonist-ai/halogen-flash-server` / `peonist-ai/halogen-server` docs, `strixhalo.wiki`, `strix-halo-toolboxes.com`, `gufo.blog`, and structured Markdown tables.
+   - **Tier 1 (Deterministic Parsers — zero LLM):** Always use direct structured parsers for Hugging Face Hub API, `radeon-arena.com/data/bundle.json` (`radeon-arena.com/strix/leaderboard`), `loom-fun.dev/assets/loom-data.js`, `peonist-ai/halogen-flash-server` / `peonist-ai/halogen-server` docs, `JohannesBertens/strix-benchmarks` (`results/*/speed.json` and latest `results/*/*/speed/summary.json`), `strixhalo.wiki`, `strix-halo-toolboxes.com`, `gufo.blog`, and structured Markdown tables.
    - **Tier 2 (Pluggable Unstructured Text Reader):** For messy Reddit/GitHub/blog/Discord prose, support three modes via `.env` (`cloud_api`, optional `local_openai_compat`, or zero-LLM `heuristic_only` fallback). All modes must enforce verbatim `evidence_quote` verification before saving metrics.
 
 5. **Respect Access Controls & Platform Rules**

@@ -80,7 +80,7 @@ flowchart TD
     HF --> DISC["3. Multi-Source Discovery & Fetcher"]
 
     subgraph Tier1Sources["High-Trust Structured Sources"]
-        HUBS["Strix Halo Hubs & Leaderboards (Radeon Arena, Strix Halo Wiki, Toolboxes, Gufo Blog)"]
+        HUBS["Strix Halo Hubs & Leaderboards (Radeon Arena, Strix Halo Wiki, Toolboxes, Gufo Blog, JohannesBertens/strix-benchmarks)"]
         CUR["Curated Verified Mega-Threads (e.g., r/StrixHalo 1ytdr0v)"]
     end
 
