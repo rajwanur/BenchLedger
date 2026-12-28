@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sqlite3
 
 import pytest
 from pydantic import ValidationError
@@ -127,3 +128,74 @@ def test_db_roundtrip_and_fts_search(tmp_path: Path) -> None:
     assert benches[0].engine == EngineName.GUFO
     assert benches[0].spec_decoding_method == SpecDecodingMethod.DFLASH2
     assert benches[0].decode_tok_s_single == 70.0
+
+
+def test_replace_auto_benchmarks_atomic_and_handles_deleted_model(tmp_path: Path) -> None:
+    db = Database(tmp_path / "test_fk.db")
+    db.initialize()
+
+    model_id = db.upsert_model(
+        ModelRecord(
+            hf_repo_id="org/Temp-Model",
+            display_name="Temp-Model",
+        )
+    )
+    src_id = db.upsert_source(
+        SourceRecord(
+            url="https://example.com/bench",
+            source_type=SourceType.SEARXNG_WEB,
+            source_trust_tier=SourceTrustTier.COMMUNITY_MEASURED,
+            title="Temp bench",
+        )
+    )
+    manual_entry = BenchmarkEntry(
+        model_id=model_id,
+        source_url="discord://manual/1",
+        hardware_match=HardwareMatch.EXACT_STRIX_HALO,
+        memory_mode=MemoryMode.FULL_UNIFIED_RAM,
+        os=OSType.WINDOWS,
+        engine=EngineName.LLAMA_CPP,
+        backend=BackendType.VULKAN,
+        decode_tok_s_single=30.0,
+        evidence_quote="30 tok/s manual note",
+        confidence_score=0.5,
+        physics_flag=PhysicsFlag.CONSISTENT,
+    )
+    db.insert_benchmark_entry(manual_entry)
+
+    auto_entry = BenchmarkEntry(
+        model_id=model_id,
+        source_id=src_id,
+        source_url="https://example.com/bench",
+        hardware_match=HardwareMatch.EXACT_STRIX_HALO,
+        memory_mode=MemoryMode.FULL_UNIFIED_RAM,
+        os=OSType.LINUX,
+        engine=EngineName.GUFO,
+        backend=BackendType.ROCM_HIP,
+        decode_tok_s_single=55.0,
+        evidence_quote="55 tok/s auto note",
+        confidence_score=0.8,
+        physics_flag=PhysicsFlag.CONSISTENT,
+    )
+    db.replace_auto_benchmarks(model_id, [auto_entry])
+    rows = db.get_benchmarks_for_model(model_id)
+    assert len(rows) == 2
+
+    # Delete model mid-flight: replace_auto_benchmarks raises a clear LookupError, not raw FK error.
+    assert db.delete_model(model_id) is True
+    with pytest.raises(LookupError, match="no longer exists"):
+        db.replace_auto_benchmarks(model_id, [auto_entry])
+    assert db.get_benchmarks_for_model(model_id) == []
+
+    # Rollback atomicity: a failing insert preserves existing rows.
+    model_id2 = db.upsert_model(
+        ModelRecord(
+            hf_repo_id="org/Atomic-Model",
+            display_name="Atomic-Model",
+        )
+    )
+    db.replace_auto_benchmarks(model_id2, [auto_entry.model_copy(update={"model_id": model_id2})])
+    bad_entry = auto_entry.model_copy(update={"model_id": model_id2, "source_id": 999999})
+    with pytest.raises(sqlite3.IntegrityError):
+        db.replace_auto_benchmarks(model_id2, [bad_entry])
+    assert len(db.get_benchmarks_for_model(model_id2)) == 1

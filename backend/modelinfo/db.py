@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from modelinfo.models import (
     ArtifactType,
@@ -266,13 +267,18 @@ class Database:
     def __init__(self, db_path: Path) -> None:
         self.db_path = Path(db_path)
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(self.db_path, timeout=15.0)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL;")
-        conn.execute("PRAGMA foreign_keys=ON;")
-        return conn
+        try:
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA foreign_keys=ON;")
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def initialize(self) -> None:
         with self._connect() as conn:
@@ -477,73 +483,82 @@ class Database:
             ).fetchall()
             return [_row_to_source(row) for row in rows]
 
-    def insert_benchmark_entry(self, entry: BenchmarkEntry) -> int:
+    @staticmethod
+    def _insert_benchmark_row(
+        conn: sqlite3.Connection,
+        entry: BenchmarkEntry,
+        model_id: int | None = None,
+    ) -> int:
         flash_val = None if entry.flash_attention is None else int(entry.flash_attention)
-        with self._connect() as conn:
-            cursor = conn.execute(
-                """
-                INSERT INTO benchmark_entries (
-                    model_id, hardware_name, hardware_match, node_count,
-                    ram_gb, uma_vram_gb, memory_mode, storage_note,
-                    os, os_detail, driver_rocm_vulkan_version,
-                    engine, backend, engine_version, quantization,
-                    quant_source, kv_cache_quant, flash_attention,
-                    context_length, spec_decoding_method, draft_model_repo,
-                    draft_model_file, acceptance_rate, concurrency,
-                    prefill_tok_s, prefill_prompt_len, decode_tok_s_single,
-                    decode_tok_s_total, ttft_ms, disk_size_gb, memory_used_gb,
-                    record_kind, source_id, source_url, source_trust_tier,
-                    published_at, evidence_quote, cli_or_config_snippet,
-                    confidence_score, physics_flag
-                ) VALUES (
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-                )
-                """,
-                (
-                    entry.model_id,
-                    entry.hardware_name,
-                    entry.hardware_match.value,
-                    entry.node_count,
-                    entry.ram_gb,
-                    entry.uma_vram_gb,
-                    entry.memory_mode.value,
-                    entry.storage_note,
-                    entry.os.value,
-                    entry.os_detail,
-                    entry.driver_rocm_vulkan_version,
-                    entry.engine.value,
-                    entry.backend.value,
-                    entry.engine_version,
-                    entry.quantization,
-                    entry.quant_source,
-                    entry.kv_cache_quant,
-                    flash_val,
-                    entry.context_length,
-                    entry.spec_decoding_method.value,
-                    entry.draft_model_repo,
-                    entry.draft_model_file,
-                    entry.acceptance_rate,
-                    entry.concurrency,
-                    entry.prefill_tok_s,
-                    entry.prefill_prompt_len,
-                    entry.decode_tok_s_single,
-                    entry.decode_tok_s_total,
-                    entry.ttft_ms,
-                    entry.disk_size_gb,
-                    entry.memory_used_gb,
-                    entry.record_kind.value,
-                    entry.source_id,
-                    entry.source_url,
-                    entry.source_trust_tier.value,
-                    entry.published_at,
-                    entry.evidence_quote,
-                    entry.cli_or_config_snippet,
-                    entry.confidence_score,
-                    entry.physics_flag.value,
-                ),
+        target_model_id = model_id if model_id is not None else entry.model_id
+        cursor = conn.execute(
+            """
+            INSERT INTO benchmark_entries (
+                model_id, hardware_name, hardware_match, node_count,
+                ram_gb, uma_vram_gb, memory_mode, storage_note,
+                os, os_detail, driver_rocm_vulkan_version,
+                engine, backend, engine_version, quantization,
+                quant_source, kv_cache_quant, flash_attention,
+                context_length, spec_decoding_method, draft_model_repo,
+                draft_model_file, acceptance_rate, concurrency,
+                prefill_tok_s, prefill_prompt_len, decode_tok_s_single,
+                decode_tok_s_total, ttft_ms, disk_size_gb, memory_used_gb,
+                record_kind, source_id, source_url, source_trust_tier,
+                published_at, evidence_quote, cli_or_config_snippet,
+                confidence_score, physics_flag
+            ) VALUES (
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
             )
-            return int(cursor.lastrowid)
+            """,
+            (
+                target_model_id,
+                entry.hardware_name,
+                entry.hardware_match.value,
+                entry.node_count,
+                entry.ram_gb,
+                entry.uma_vram_gb,
+                entry.memory_mode.value,
+                entry.storage_note,
+                entry.os.value,
+                entry.os_detail,
+                entry.driver_rocm_vulkan_version,
+                entry.engine.value,
+                entry.backend.value,
+                entry.engine_version,
+                entry.quantization,
+                entry.quant_source,
+                entry.kv_cache_quant,
+                flash_val,
+                entry.context_length,
+                entry.spec_decoding_method.value,
+                entry.draft_model_repo,
+                entry.draft_model_file,
+                entry.acceptance_rate,
+                entry.concurrency,
+                entry.prefill_tok_s,
+                entry.prefill_prompt_len,
+                entry.decode_tok_s_single,
+                entry.decode_tok_s_total,
+                entry.ttft_ms,
+                entry.disk_size_gb,
+                entry.memory_used_gb,
+                entry.record_kind.value,
+                entry.source_id,
+                entry.source_url,
+                entry.source_trust_tier.value,
+                entry.published_at,
+                entry.evidence_quote,
+                entry.cli_or_config_snippet,
+                entry.confidence_score,
+                entry.physics_flag.value,
+            ),
+        )
+        return int(cursor.lastrowid)
+
+    def insert_benchmark_entry(self, entry: BenchmarkEntry) -> int:
+        with self._connect() as conn:
+            return self._insert_benchmark_row(conn, entry)
 
     def delete_model(self, model_id: int) -> bool:
         with self._connect() as conn:
@@ -551,14 +566,17 @@ class Database:
             return cur.rowcount > 0
 
     def replace_auto_benchmarks(self, model_id: int, entries: list[BenchmarkEntry]) -> None:
-        """Replace non-manual benchmark rows for a model while preserving discord:// manual notes."""
+        """Atomically replace non-manual benchmark rows for a model while preserving discord:// manual notes."""
         with self._connect() as conn:
+            exists = conn.execute("SELECT 1 FROM models WHERE id = ?", (model_id,)).fetchone()
+            if exists is None:
+                raise LookupError(f"Model id {model_id} no longer exists (it may have been deleted while research was running).")
             conn.execute(
                 "DELETE FROM benchmark_entries WHERE model_id = ? AND (source_url IS NULL OR source_url NOT LIKE 'discord://%')",
                 (model_id,),
             )
-        for entry in entries:
-            self.insert_benchmark_entry(entry)
+            for entry in entries:
+                self._insert_benchmark_row(conn, entry, model_id=model_id)
 
     def get_benchmarks_for_model(self, model_id: int) -> list[BenchmarkEntry]:
         with self._connect() as conn:

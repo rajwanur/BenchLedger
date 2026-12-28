@@ -75,6 +75,11 @@ def research_model(
     existing_manual_keys = {(e.source_url, e.evidence_quote) for e in manual_existing}
     new_auto_entries = [e for e in merged if (e.source_url, e.evidence_quote) not in existing_manual_keys]
 
+    if db.get_model_by_id(model_id) is None:
+        raise LookupError(
+            f"Model '{model.hf_repo_id}' was deleted while research was running; results were discarded."
+        )
+
     db.replace_auto_benchmarks(model_id, new_auto_entries)
     new_entries = new_auto_entries
 
