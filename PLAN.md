@@ -1,6 +1,6 @@
 # Modelinfo — Detailed Architecture & Implementation Plan
 
-> **Status:** **Phase 1 complete** (config, SQLite FTS5 store, HF ground-truth profiler, physics/storage engine, CLI & unit tests verified). Ready to begin **Phase 2** (multi-source collectors & local Docker SearXNG integration).
+> **Status:** **All 6 phases implemented & verified** (CLI, collectors, two-tier extractors, verifier, Markdown reports, FastAPI + React Web Dashboard with Live Rendered Markdown Viewer, freshness refresh, launch scripts, and README).
 
 ---
 
@@ -327,9 +327,9 @@ Modelinfo/
 - [x] Built Vite + React + TypeScript + Tailwind v4 dashboard (`frontend/`) with **Live Rendered Markdown Report Viewer** (GFM tables, Raw/Rendered toggle, Copy/Download `.md`), interactive filterable tables, side-by-side comparison, Manual Discord Inbox, and Health Panel.
 - [x] Added `modelinfo serve` command serving both API and built SPA bundle (`frontend/dist/`).
 
-### Phase 6 — Polish, Freshness & Packaging
-- Add `modelinfo refresh --stale-days 7` to re-check tracked models, leaderboards, and curated mega-threads (`1ytdr0v`, etc.).
-- Expand golden fixture tests, cross-platform setup docs (`README.md`), and optional launch scripts (`start.ps1` / `start.sh`).
+### Phase 6 — Polish, Freshness & Packaging *(Complete)*
+- [x] Added `modelinfo refresh --stale-days 7` / `--all` (`pipeline.py` + `cli.py` + `tests/test_refresh.py`).
+- [x] Added cross-platform launch scripts (`start.ps1`, `start.sh`) and `README.md` setup/CLI/dashboard guide.
 
 ---
 

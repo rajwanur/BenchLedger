@@ -19,7 +19,7 @@ from modelinfo.db import Database
 from modelinfo.hf_profiler import HFProfiler
 from modelinfo.models import ArtifactType, FitStatus, StorageRecommendation, utc_now
 from modelinfo.physics import evaluate_quant_fit
-from modelinfo.pipeline import research_model
+from modelinfo.pipeline import refresh_stale_models, research_model
 from modelinfo.reporting.markdown import (
     deduplicate_quant_artifacts,
     render_comparison_report,
@@ -464,6 +464,26 @@ def compare_cmd(
         console.print(f"[green]Saved comparison to {output}[/green]")
     else:
         print(md)
+
+
+@app.command("refresh")
+def refresh_cmd(
+    stale_days: int = typer.Option(7, "--stale-days", help="Refresh models older than this many days."),
+    refresh_all: bool = typer.Option(False, "--all", help="Refresh every tracked model regardless of age."),
+) -> None:
+    """Re-research stale tracked models to pick up new engine builds, DFlash releases, and threads."""
+    cfg = load_runtime_config()
+    db = Database(cfg.settings.modelinfo_db_path)
+    db.initialize()
+    results = refresh_stale_models(cfg, db, stale_days=stale_days, refresh_all=refresh_all)
+    if not results:
+        console.print("[green]All tracked models are fresh.[/green]")
+        return
+    for res in results:
+        console.print(
+            f"[green]Refreshed[/green] {res.model.hf_repo_id}: "
+            f"{res.sources_fetched} sources, {res.entries_added} new entries"
+        )
 
 
 @app.command("serve")
