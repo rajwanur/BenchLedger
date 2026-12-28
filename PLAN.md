@@ -228,6 +228,8 @@ Used only for messy prose (nested Reddit comments, free-form GitHub issue replie
 - Every extracted number (`pp`, `tg`, `disk_size_gb`) must appear in `evidence_quote`.
 - Unstated fields stay `"unknown"` / `null` (never guessed).
 - Duplicate reposts citing the same original benchmark are clustered with all links preserved.
+- Model attribution: a document that never names the researched model yields no entries (document-level gate in `extract_from_document` / `extract_from_markdown_tables`; the Manual Evidence Inbox opts out via `assume_model_match`).
+- Speed columns are classified by rate unit or bare benchmark vocabulary, never by substring; rows or blocks that link to another project stay `engine: other`; cells with a time unit are latencies, not `pp`/`tg`.
 
 ---
 

@@ -64,6 +64,14 @@ First-class engine identifiers recognized by schemas, parsers, and query packs:
    - All Python code, CLI commands, and file path handling must use `pathlib` and run cleanly on both Windows (`pwsh`) and Linux.
    - Keep secrets, tokens (GitHub PAT, Reddit OAuth, LLM API keys), and **private LAN URLs** (such as the local Docker SearXNG address) strictly in `.env` (gitignored). Commit only generic placeholders in `.env.example`.
 
+7. **Attribute Evidence Strictly (Model & Engine)**
+   - A benchmark row may only be created from evidence that is actually about the researched model and was actually produced by the engine it is attributed to. An engine's README must never make that engine appear on the model card of a model it does not run (e.g. Halogen on NemoChonk / Hy4.1-flash).
+   - Generic extraction only runs on documents that name the model (display name or alias). The only opt-out is the explicit `assume_model_match` used by the Manual Evidence Inbox, where the user attributes the snippet.
+   - A table column is a speed column only when its header carries a rate unit (`tok/s`, `t/s`) or is bare benchmark vocabulary (`prefill`, `decode`, `pp`, `tg`, …) — never by substring (`Supported` ≠ `pp`, `halogen` ≠ `gen`, `prompt (tokens)` ≠ a rate).
+   - A row or block that links to a repository other than the source's own reports another implementation and stays `engine: "other"`; it never inherits the page's engine from the URL or page header.
+   - A cell whose number carries a time unit (`57.9 s`, `410 ms`) is a latency, not a rate, and is never stored as `pp`/`tg`.
+   - Every new source adapter or parser change ships with a golden test built from a verbatim excerpt of the real upstream document (see `tests/fixtures/*_readme_excerpt.md` and `tests/test_model_attribution.py`).
+
 ## 5. Planned Tech Stack & Repository Layout
 
 See [PLAN.md](./PLAN.md) for the full architecture and phased roadmap.
