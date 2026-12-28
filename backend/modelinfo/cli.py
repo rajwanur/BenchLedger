@@ -490,14 +490,34 @@ def refresh_cmd(
 def serve_cmd(
     host: str = typer.Option("127.0.0.1", "--host", help="Bind address for local Web Dashboard."),
     port: int = typer.Option(8000, "--port", help="Port for local Web Dashboard."),
+    reload: bool = typer.Option(False, "--reload/--no-reload", help="Auto-reload backend on file changes."),
+    debug: bool = typer.Option(False, "--debug/--no-debug", help="Enable verbose debug logging."),
 ) -> None:
     """Start the local FastAPI server + React Web Dashboard (with live rendered Markdown viewer)."""
     import uvicorn
 
-    from modelinfo.api import create_app
+    from modelinfo.config import find_repo_root
 
-    console.print(f"[green]Starting Modelinfo dashboard on http://{host}:{port}[/green]")
-    uvicorn.run(create_app(), host=host, port=port)
+    log_level = "debug" if debug else "info"
+    console.print(
+        f"[green]Starting Modelinfo dashboard on http://{host}:{port}[/green]"
+        + (" [yellow](reload enabled)[/yellow]" if reload else "")
+        + (" [cyan](debug logging)[/cyan]" if debug else "")
+    )
+    if reload:
+        uvicorn.run(
+            "modelinfo.api:create_app",
+            factory=True,
+            host=host,
+            port=port,
+            reload=True,
+            reload_dirs=[str(find_repo_root() / "backend")],
+            log_level=log_level,
+        )
+    else:
+        from modelinfo.api import create_app
+
+        uvicorn.run(create_app(), host=host, port=port, log_level=log_level)
 
 
 if __name__ == "__main__":

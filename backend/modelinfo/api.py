@@ -195,18 +195,55 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
         query = req.query.strip()
         if not query:
             raise HTTPException(status_code=400, detail="Query cannot be empty")
-        job_id = str(uuid.uuid4())[:8]
+        now_iso = datetime.now(timezone.utc).isoformat()
         with jobs_lock:
-            jobs[job_id] = {"job_id": job_id, "query": query, "status": "running", "error": None, "result": None}
+            for existing in jobs.values():
+                if (
+                    existing["status"] == "running"
+                    and existing["query"].strip().lower() == query.lower()
+                ):
+                    return {
+                        "job_id": existing["job_id"],
+                        "status": "running",
+                        "stage": existing["stage"],
+                        "reused": True,
+                    }
+            job_id = str(uuid.uuid4())[:8]
+            jobs[job_id] = {
+                "job_id": job_id,
+                "query": query,
+                "status": "running",
+                "stage": "Queued...",
+                "started_at": now_iso,
+                "updated_at": now_iso,
+                "refresh": req.refresh,
+                "error": None,
+                "result": None,
+            }
+
+        def _update_stage(stage: str) -> None:
+            with jobs_lock:
+                if job_id in jobs:
+                    jobs[job_id]["stage"] = stage
+                    jobs[job_id]["updated_at"] = datetime.now(timezone.utc).isoformat()
 
         def _worker() -> None:
             try:
                 cfg, db = _get_ctx()
-                res = research_model(query, cfg, db, refresh=req.refresh, write_report=True)
+                res = research_model(
+                    query,
+                    cfg,
+                    db,
+                    refresh=req.refresh,
+                    write_report=True,
+                    progress_cb=_update_stage,
+                )
                 with jobs_lock:
                     jobs[job_id].update(
                         {
                             "status": "done",
+                            "stage": "Completed",
+                            "updated_at": datetime.now(timezone.utc).isoformat(),
                             "result": {
                                 "model_id": res.model.id,
                                 "hf_repo_id": res.model.hf_repo_id,
@@ -218,10 +255,24 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
                     )
             except Exception as exc:
                 with jobs_lock:
-                    jobs[job_id].update({"status": "failed", "error": str(exc)})
+                    jobs[job_id].update(
+                        {
+                            "status": "failed",
+                            "stage": "Failed",
+                            "updated_at": datetime.now(timezone.utc).isoformat(),
+                            "error": str(exc),
+                        }
+                    )
 
         threading.Thread(target=_worker, daemon=True).start()
-        return {"job_id": job_id, "status": "running"}
+        return {"job_id": job_id, "status": "running", "stage": "Queued...", "reused": False}
+
+    @app.get("/api/jobs")
+    def api_list_jobs() -> list[dict[str, Any]]:
+        with jobs_lock:
+            items = list(jobs.values())
+        items.sort(key=lambda j: j.get("started_at") or "", reverse=True)
+        return items[:20]
 
     @app.get("/api/jobs/{job_id}")
     def api_job_status(job_id: str) -> dict[str, Any]:

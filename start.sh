@@ -1,8 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-HOST="${1:-127.0.0.1}"
-PORT="${2:-8000}"
+HOST="127.0.0.1"
+PORT="8000"
+EXTRA_ARGS=()
+
+for arg in "$@"; do
+  case "${arg}" in
+    --reload|--no-reload|--debug|--no-debug)
+      EXTRA_ARGS+=("${arg}")
+      ;;
+    *)
+      if [[ "${HOST}" == "127.0.0.1" ]]; then
+        HOST="${arg}"
+      elif [[ "${PORT}" == "8000" ]]; then
+        PORT="${arg}"
+      else
+        EXTRA_ARGS+=("${arg}")
+      fi
+      ;;
+  esac
+done
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODELINFO_BIN="${SCRIPT_DIR}/.venv/bin/modelinfo"
 
@@ -11,4 +30,4 @@ if [[ ! -x "${MODELINFO_BIN}" ]]; then
   exit 1
 fi
 
-exec "${MODELINFO_BIN}" serve --host "${HOST}" --port "${PORT}"
+exec "${MODELINFO_BIN}" serve --host "${HOST}" --port "${PORT}" "${EXTRA_ARGS[@]}"

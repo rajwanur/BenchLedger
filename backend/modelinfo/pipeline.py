@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -33,11 +34,17 @@ def research_model(
     refresh: bool = False,
     write_report: bool = True,
     search_provider: SearchProvider | None = None,
+    progress_cb: Callable[[str], None] | None = None,
 ) -> ResearchResult:
     """Run full research workflow for a model query or HF repo ID."""
     started = utc_now()
     warnings: list[str] = []
 
+    def _report(msg: str) -> None:
+        if progress_cb is not None:
+            progress_cb(msg)
+
+    _report("Profiling model on Hugging Face...")
     with HFProfiler(hf_token=cfg.settings.hf_token) as profiler:
         prof = profiler.profile_model(query, quantizers=cfg.sources.hf_quantizers)
     warnings.extend(prof.warnings)
@@ -48,6 +55,7 @@ def research_model(
     model.id = model_id
     db.replace_model_artifacts(model_id, prof.artifacts)
 
+    _report("Collecting sources (hubs, strix-benchmarks, GitHub, search, Reddit)...")
     col_res = collect_for_model(model, cfg, db, refresh=refresh, search_provider=search_provider)
     warnings.extend(col_res.warnings)
     url_to_source_id = persist_documents(db, col_res.documents)
@@ -61,12 +69,12 @@ def research_model(
             if checked.source_url:
                 structured_urls.add(checked.source_url)
 
-    for doc in col_res.documents:
-        # Skip redundant LLM extraction for documents already parsed deterministically
-        if doc.url in structured_urls:
-            continue
+    docs_to_extract = [doc for doc in col_res.documents if doc.url not in structured_urls]
+    _report(f"Extracting benchmarks (0/{len(docs_to_extract)} documents)...")
+    for idx, doc in enumerate(docs_to_extract, start=1):
         src_id = url_to_source_id.get(doc.url)
         extracted_all.extend(extract_from_document(doc, model, cfg, source_id=src_id))
+        _report(f"Extracting benchmarks ({idx}/{len(docs_to_extract)} documents)...")
 
     deduped = deduplicate_entries(extracted_all)
     existing = db.get_benchmarks_for_model(model_id)
@@ -75,6 +83,7 @@ def research_model(
     existing_manual_keys = {(e.source_url, e.evidence_quote) for e in manual_existing}
     new_auto_entries = [e for e in merged if (e.source_url, e.evidence_quote) not in existing_manual_keys]
 
+    _report("Saving verified entries & rendering report...")
     if db.get_model_by_id(model_id) is None:
         raise LookupError(
             f"Model '{model.hf_repo_id}' was deleted while research was running; results were discarded."

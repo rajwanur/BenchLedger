@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Cpu,
@@ -35,6 +35,35 @@ export function App() {
   const [jobMsg, setJobMsg] = useState('');
   const [refreshTick, setRefreshTick] = useState(0);
   const [theme, setTheme] = useState<Theme>(readInitialTheme);
+  const pollTimerRef = useRef<number | null>(null);
+  const ACTIVE_JOB_KEY = 'modelinfo-active-job';
+
+  const clearPollTimer = () => {
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  };
+
+  const setActiveJobStorage = (jobId: string | null) => {
+    try {
+      if (jobId) {
+        sessionStorage.setItem(ACTIVE_JOB_KEY, jobId);
+      } else {
+        sessionStorage.removeItem(ACTIVE_JOB_KEY);
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  };
+
+  const getActiveJobStorage = (): string | null => {
+    try {
+      return sessionStorage.getItem(ACTIVE_JOB_KEY);
+    } catch {
+      return null;
+    }
+  };
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -59,29 +88,93 @@ export function App() {
     }
   };
 
+  const applyJobUpdate = async (job: {
+    job_id: string;
+    query?: string;
+    status: string;
+    stage?: string;
+    error?: string | null;
+    result?: { model_id: number; entries_added: number };
+  }, fallbackQuery?: string) => {
+    const label = job.query || fallbackQuery || 'model';
+    if (job.status === 'running') {
+      setJobMsg(job.stage ? `Researching ${label} — ${job.stage}` : `Researching ${label}…`);
+      return false;
+    }
+    clearPollTimer();
+    setActiveJobStorage(null);
+    if (job.status === 'done') {
+      setJobMsg(`Done — ${job.result?.entries_added ?? 0} verified entries.`);
+      setQuery('');
+      await loadModels(job.result?.model_id);
+      setView('detail');
+      setRefreshTick((t) => t + 1);
+    } else if (job.status === 'failed') {
+      setJobMsg(`Failed: ${job.error}`);
+    }
+    return true;
+  };
+
+  const pollJob = (jobId: string, fallbackQuery?: string) => {
+    clearPollTimer();
+    setActiveJobStorage(jobId);
+    const tick = async () => {
+      try {
+        const job = await api.getJob(jobId);
+        await applyJobUpdate(job, fallbackQuery);
+      } catch {
+        // Job may have been cleared if backend restarted; stop polling cleanly.
+        clearPollTimer();
+        setActiveJobStorage(null);
+      }
+    };
+    void tick();
+    pollTimerRef.current = window.setInterval(() => {
+      void tick();
+    }, 2000);
+  };
+
   useEffect(() => {
     loadModels().catch(() => undefined);
+    const resumeActiveJob = async () => {
+      try {
+        const recent = await api.listJobs();
+        const running = recent.find((j) => j.status === 'running');
+        if (running) {
+          pollJob(running.job_id, running.query);
+          return;
+        }
+        const savedId = getActiveJobStorage();
+        if (savedId) {
+          const savedJob = recent.find((j) => j.job_id === savedId);
+          if (savedJob) {
+            await applyJobUpdate(savedJob);
+          } else {
+            setActiveJobStorage(null);
+          }
+        }
+      } catch {
+        // ignore startup poll errors
+      }
+    };
+    void resumeActiveJob();
+    return () => clearPollTimer();
   }, []);
 
   const triggerResearch = async (targetQuery: string, forceRefresh = false) => {
-    if (!targetQuery.trim()) return;
-    setJobMsg(`Researching ${targetQuery}…`);
+    const trimmed = targetQuery.trim();
+    if (!trimmed) return;
+    setJobMsg(`Researching ${trimmed}…`);
     try {
-      const { job_id } = await api.startResearch(targetQuery.trim(), forceRefresh);
-      const timer = setInterval(async () => {
-        const job = await api.getJob(job_id);
-        if (job.status === 'done') {
-          clearInterval(timer);
-          setJobMsg(`Done — ${job.result?.entries_added ?? 0} verified entries.`);
-          setQuery('');
-          await loadModels(job.result?.model_id);
-          setView('detail');
-          setRefreshTick((t) => t + 1);
-        } else if (job.status === 'failed') {
-          clearInterval(timer);
-          setJobMsg(`Failed: ${job.error}`);
-        }
-      }, 2000);
+      const started = await api.startResearch(trimmed, forceRefresh);
+      if (started.reused) {
+        setJobMsg(
+          started.stage
+            ? `Already researching ${trimmed} — ${started.stage}`
+            : `Already researching ${trimmed}…`,
+        );
+      }
+      pollJob(started.job_id, trimmed);
     } catch (err) {
       setJobMsg(`Error: ${String(err)}`);
     }

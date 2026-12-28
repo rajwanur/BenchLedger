@@ -6,6 +6,17 @@ async function getJson<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export interface ResearchJob {
+  job_id: string;
+  query: string;
+  status: 'running' | 'done' | 'failed';
+  stage?: string;
+  started_at?: string;
+  updated_at?: string;
+  error?: string | null;
+  result?: { model_id: number; hf_repo_id?: string; entries_added: number; sources_fetched?: number };
+}
+
 export const api = {
   health: () => getJson<HealthResponse>('/api/health'),
   listModels: () => getJson<ModelSummary[]>('/api/models'),
@@ -26,12 +37,10 @@ export const api = {
       body: JSON.stringify({ query, refresh }),
     });
     if (!res.ok) throw new Error(await res.text());
-    return res.json() as Promise<{ job_id: string; status: string }>;
+    return res.json() as Promise<{ job_id: string; status: string; stage?: string; reused?: boolean }>;
   },
-  getJob: (jobId: string) =>
-    getJson<{ job_id: string; status: string; error?: string; result?: { model_id: number; entries_added: number } }>(
-      `/api/jobs/${jobId}`,
-    ),
+  listJobs: () => getJson<ResearchJob[]>('/api/jobs'),
+  getJob: (jobId: string) => getJson<ResearchJob>(`/api/jobs/${jobId}`),
   ingestManual: async (modelId: number, payload: { text: string; channel?: string; author?: string; url?: string }) => {
     const res = await fetch(`/api/models/${modelId}/ingest`, {
       method: 'POST',
