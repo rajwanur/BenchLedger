@@ -102,3 +102,65 @@ def test_manual_inbox_can_still_assume_model_match() -> None:
         assume_model_match=True,
     )
     assert entries
+
+
+def test_engine_name_in_a_column_header_is_not_a_speed_column() -> None:
+    # `| 0.20.7, the default configuration | halogen-flash |` matched "gen" inside "halogen-flash" as a decode column.
+    cfg = _heuristic_cfg()
+    flash_next = ModelRecord(
+        hf_repo_id="Qwen/Qwen3.8-Flash-Next",
+        display_name="Qwen3.8-Flash-Next",
+        aliases=["Qwen3.8-Flash-Next", "Qwen3.8 Flash Next"],
+        architecture=ModelArchitecture.MOE,
+        total_params_b=80.0,
+        active_params_b=4.0,
+    )
+    entries = extract_from_document(
+        _readme_doc("halogen_flash_server_readme_excerpt.md", HALOGEN_FLASH_URL),
+        flash_next,
+        cfg,
+        source_id=1,
+        assume_model_match=True,
+    )
+    assert entries == []
+
+
+def test_supported_hardware_table_is_not_a_benchmark_table() -> None:
+    # "Su*pp*orted hardware" was treated as a prefill column: "RX 9060 / 9070" became a 9060 tok/s Strix Halo prefill.
+    cfg = _heuristic_cfg()
+    text = (FIXTURES / "strata_readme_excerpt.md").read_text(encoding="utf-8")
+    assert "NemoChonk-Nano-95B-A7B-Preview" in text  # the document does mention the model, so the row gate must catch it
+
+    entries = extract_from_document(_readme_doc("strata_readme_excerpt.md", STRATA_README_URL), _nemochonk(), cfg, source_id=1)
+    assert entries == [], [(e.engine.value, e.prefill_tok_s, e.evidence_quote) for e in entries]
+
+
+def test_speed_column_headers_observed_in_real_sources() -> None:
+    from modelinfo.extractor.tables import _speed_col_kind
+
+    # Genuine speed columns keep their kind (headers seen in cached upstream tables).
+    assert _speed_col_kind("decode (tok/s)") == "tg"
+    assert _speed_col_kind("prefill 32k (tok/s)") == "pp"
+    assert _speed_col_kind("16k prefill<br>(tok/s)") == "pp"
+    assert _speed_col_kind("1 stream<br>t=0 / sampled (tok/s)") == "tg"
+    assert _speed_col_kind("aggregate (tok/s)") == "tg"
+    assert _speed_col_kind("mean t/s") == "tg"
+    assert _speed_col_kind("PP") == "pp"
+    assert _speed_col_kind("Prompt processing") == "pp"
+    assert _speed_col_kind("tg128") == "tg"
+
+    # Headers that merely contain a keyword substring are not speed columns.
+    for header in (
+        "Supported hardware",
+        "halogen-flash",
+        "halogen",
+        "what happens",
+        "llama.cpp hip",
+        "generation and serving",
+        "decode mode",
+        "prompt (tokens)",
+        "content / prompt",
+        "**total**",
+        "col_0",
+    ):
+        assert _speed_col_kind(header) is None, header

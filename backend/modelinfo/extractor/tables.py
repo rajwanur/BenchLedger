@@ -33,8 +33,17 @@ from modelinfo.models import (
 )
 
 _MD_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$")
-_PP_COL_KWS = ("pp", "prefill", "prompt")
-_TG_COL_KWS = ("tg", "decode", "gen", "tok/s", "t/s", "speed", "throughput")
+
+# A column is a speed column only when its header carries a rate unit (tok/s, t/s) or is made purely of
+# benchmark vocabulary. Substring matching read "Supported hardware" as prefill ("pp"), "halogen-flash" as
+# decode ("gen") and "prompt (tokens)" as a rate, turning hardware-support tables into benchmarks.
+_PP_WORDS = frozenset({"pp", "prefill", "prompt"})
+_TG_WORDS = frozenset({"tg", "decode", "gen", "generation", "generate"})
+_GENERIC_SPEED_WORDS = frozenset({"speed", "throughput"})
+_SPEED_MODIFIERS = frozenset(
+    {"mean", "avg", "average", "min", "max", "median", "single", "user", "processing", "eval", "evaluation", "req", "request", "requests", "stream", "streams", "br", "t", "s"}
+)
+_RATE_UNIT_PAIRS = frozenset({("tok", "s"), ("token", "s"), ("tokens", "s"), ("t", "s")})
 
 
 def _split_md_row(line: str) -> list[str]:
@@ -69,14 +78,41 @@ def parse_markdown_tables(text: str) -> list[list[dict[str, str]]]:
     return tables
 
 
-def _table_has_speed_header(row: dict[str, str]) -> bool:
+def _core_kind(token: str) -> str | None:
+    if token in _PP_WORDS:
+        return "pp"
+    if token in _TG_WORDS or token in _GENERIC_SPEED_WORDS:
+        return "tg"
+    # llama-bench style headers such as "pp512" / "tg128"
+    match = re.fullmatch(r"(pp|tg)\d+", token)
+    return match.group(1) if match else None
+
+
+def _speed_col_kind(key: str) -> str | None:
+    """Classify a header cell as a prefill ("pp") or decode ("tg") speed column, else None."""
+    tokens = re.findall(r"[a-z0-9]+", key.lower())
+    has_rate_unit = any(pair in _RATE_UNIT_PAIRS for pair in zip(tokens, tokens[1:]))
+    if not has_rate_unit and not all(
+        _core_kind(t) or t in _SPEED_MODIFIERS or re.fullmatch(r"\d+k?", t) for t in tokens
+    ):
+        return None
+    kinds = {kind for kind in map(_core_kind, tokens) if kind}
+    if "pp" in kinds:
+        return "pp"
+    return "tg" if kinds or has_rate_unit else None
+
+
+def _find_speed_col_key(row: dict[str, str], kind: str, exclude: set[str] | None = None) -> str | None:
     for key in row:
-        if key == "__raw_row__":
+        if key == "__raw_row__" or (exclude and key in exclude):
             continue
-        kl = key.lower()
-        if any(kw in kl for kw in _PP_COL_KWS) or any(kw in kl for kw in _TG_COL_KWS):
-            return True
-    return False
+        if _speed_col_kind(key) == kind:
+            return key
+    return None
+
+
+def _table_has_speed_header(row: dict[str, str]) -> bool:
+    return _find_speed_col_key(row, "pp") is not None or _find_speed_col_key(row, "tg") is not None
 
 
 def _find_col_key(row: dict[str, str], keywords: tuple[str, ...], exclude: set[str] | None = None) -> str | None:
@@ -115,8 +151,8 @@ def _row_to_entry(
         if aliases and not any(a in model_col.lower() or a in raw_row.lower() for a in aliases):
             return None
 
-    pp_key = _find_col_key(row, _PP_COL_KWS)
-    tg_key = _find_col_key(row, _TG_COL_KWS, exclude={pp_key} if pp_key else set())
+    pp_key = _find_speed_col_key(row, "pp")
+    tg_key = _find_speed_col_key(row, "tg", exclude={pp_key} if pp_key else None)
 
     prefill_val = parse_speed_cell(row[pp_key]) if pp_key else None
     decode_val = parse_speed_cell(row[tg_key]) if tg_key else None
