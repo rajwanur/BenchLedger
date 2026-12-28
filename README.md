@@ -161,3 +161,11 @@ All unit, integration, and golden fixture tests mock remote HTTP endpoints and r
 
 - [AGENTS.md](./AGENTS.md) — Engineering guidelines, engine taxonomy, and strict provenance/attribution rules
 - [PLAN.md](./PLAN.md) — System architecture and implementation roadmap
+
+---
+
+## License
+
+The **BenchLedger** source code is licensed under the [MIT License](./LICENSE).
+
+Third-party benchmark data, model cards, documentation excerpts, and community posts collected or referenced by BenchLedger remain the property of their respective authors and upstream projects, and are attributed via `source_url` and verbatim `evidence_quote`.

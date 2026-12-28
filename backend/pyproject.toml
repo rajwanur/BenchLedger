@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "benchledger"
 version = "0.1.0"
 description = "Local-first research, normalization, and benchmark aggregation system for open-weight LLMs on AMD Strix Halo 128GB."
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "typer>=0.12",
