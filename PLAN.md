@@ -318,10 +318,9 @@ Modelinfo/
 - [x] Implement `extractor/prompts.py` + `extractor/llm_client.py` (pluggable `cloud_api` / `local_openai_compat` reader) and `extractor/verifier.py` (verbatim quote/number check, deduplicator, physics/SSD/USB4 flagging).
 - [x] Implement `collectors/manual.py` + `modelinfo ingest` CLI command with golden fixture tests.
 
-### Phase 4 — Decision Engine, Markdown Reports & CLI
-- Implement `reporting/analyzer.py`, `reporting/manifest.py` (including NAS vs. local NVMe placement), and `reporting/markdown.py`.
-- Expose full `modelinfo research <model>`, `modelinfo report <model>`, and `modelinfo compare <m1> <m2>` commands.
-- **Exit criteria:** End-to-end CLI runs on 2–3 real models produce clean, verified, reproducible Markdown reports.
+### Phase 4 — Decision Engine, Markdown Reports & CLI *(Complete)*
+- [x] Implement `reporting/analyzer.py` (Windows vs Linux dual-boot verdict + "Why Numbers Differ"), `reporting/manifest.py` (exact files, draft checkpoints, NAS/NVMe placement), `reporting/markdown.py` (6-section GFM report + comparison table), and `pipeline.py`.
+- [x] Added `modelinfo research`, `modelinfo report`, `modelinfo compare`, and quant-deduped `modelinfo profile`.
 
 ### Phase 5 — Local Web Dashboard (with Rendered Markdown Viewer)
 - Build FastAPI routes (`api.py`) serving models, benchmarks, research jobs, manual Discord inbox, adapter health, and raw/rendered report endpoints.

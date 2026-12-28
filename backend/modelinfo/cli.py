@@ -19,6 +19,13 @@ from modelinfo.db import Database
 from modelinfo.hf_profiler import HFProfiler
 from modelinfo.models import ArtifactType, FitStatus, StorageRecommendation, utc_now
 from modelinfo.physics import evaluate_quant_fit
+from modelinfo.pipeline import research_model
+from modelinfo.reporting.markdown import (
+    deduplicate_quant_artifacts,
+    render_comparison_report,
+    render_model_report,
+    save_report,
+)
 from modelinfo.search import build_search_provider
 
 app = typer.Typer(
@@ -100,6 +107,7 @@ def profile(
     save: bool = typer.Option(True, "--save/--no-save", help="Save profile & artifacts to SQLite."),
     kv_quant: str = typer.Option("q8_0", "--kv-quant", help="KV cache quant for fit estimate (f16, q8_0, q4_0)."),
     max_quants: int = typer.Option(12, "--max-quants", help="Maximum quant rows to display."),
+    all_quants: bool = typer.Option(False, "--all-quants", help="Include duplicate quantizers and ultra-low (<IQ3) quants."),
 ) -> None:
     """Profile a model from Hugging Face and estimate Strix Halo 128GB fit & storage."""
     cfg = load_runtime_config()
@@ -134,10 +142,13 @@ def profile(
     console.print(Panel(identity_text, title=f"Model Profile: {model.display_name}", border_style="cyan"))
 
     # Panel 2: Quantizations, Strix Halo Fit & Storage Placement (Physics Estimate)
-    weight_artifacts = [
-        a for a in result.artifacts if a.artifact_type in (ArtifactType.WEIGHTS, ArtifactType.SHARD)
-    ]
-    weight_artifacts.sort(key=lambda a: (a.disk_size_gb, a.quantization or ""))
+    if all_quants:
+        weight_artifacts = [
+            a for a in result.artifacts if a.artifact_type in (ArtifactType.WEIGHTS, ArtifactType.SHARD)
+        ]
+        weight_artifacts.sort(key=lambda a: (a.disk_size_gb, a.quantization or ""))
+    else:
+        weight_artifacts = deduplicate_quant_artifacts(result.artifacts, include_ultra_low=False)
 
     fit_table = Table(
         title=f"Quantizations & Strix Halo 128GB Fit (Physics Estimate — Not Measured, KV={kv_quant})",
@@ -367,6 +378,92 @@ def ingest_cmd(
                 f"{e.confidence_score:.2f}",
             )
         console.print(tbl)
+
+
+@app.command("research")
+def research_cmd(
+    query: str = typer.Argument(..., help="Hugging Face repo ID or model search name."),
+    refresh: bool = typer.Option(False, "--refresh", help="Bypass local disk cache."),
+    no_report: bool = typer.Option(False, "--no-report", help="Skip saving Markdown report file."),
+) -> None:
+    """Run full end-to-end research pipeline and generate a Markdown report."""
+    cfg = load_runtime_config()
+    db = Database(cfg.settings.modelinfo_db_path)
+    db.initialize()
+    res = research_model(query, cfg, db, refresh=refresh, write_report=not no_report)
+    console.print(
+        Panel(
+            f"[bold]Model:[/bold] {res.model.hf_repo_id}\n"
+            f"[bold]Sources fetched:[/bold] {res.sources_fetched}  |  "
+            f"[bold]Queries executed:[/bold] {res.queries_executed}  |  "
+            f"[bold]New verified entries:[/bold] {res.entries_added}\n"
+            f"[bold]Report:[/bold] {res.report_path or '(not saved)'}",
+            title="Research Complete",
+            border_style="green",
+        )
+    )
+    for warn in res.warnings:
+        console.print(f"[yellow]Warning:[/yellow] {warn}")
+
+
+@app.command("report")
+def report_cmd(
+    query: str = typer.Argument(..., help="Hugging Face repo ID saved in SQLite."),
+    output: Path | None = typer.Option(None, "--output", help="Write report to a specific path."),
+    stdout: bool = typer.Option(False, "--stdout", help="Print raw Markdown to stdout."),
+) -> None:
+    """Render a consistent Markdown decision report for a profiled/researched model."""
+    cfg = load_runtime_config()
+    db = Database(cfg.settings.modelinfo_db_path)
+    db.initialize()
+    model = db.get_model_by_repo(query)
+    if model is None or model.id is None:
+        console.print(f"[red]Model '{query}' not found in DB. Run: modelinfo profile {query}[/red]")
+        raise typer.Exit(code=1)
+
+    artifacts = db.get_model_artifacts(model.id)
+    benchmarks = db.get_benchmarks_for_model(model.id)
+    md = render_model_report(model, artifacts, benchmarks, [], cfg.hardware)
+
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(md, encoding="utf-8")
+        console.print(f"[green]Saved report to {output}[/green]")
+    else:
+        saved = save_report(cfg.settings.modelinfo_reports_dir, model, md)
+        if not stdout:
+            console.print(f"[green]Saved report to {saved}[/green]")
+
+    if stdout:
+        print(md)
+
+
+@app.command("compare")
+def compare_cmd(
+    model_a: str = typer.Argument(..., help="First HF repo ID saved in SQLite."),
+    model_b: str = typer.Argument(..., help="Second HF repo ID saved in SQLite."),
+    output: Path | None = typer.Option(None, "--output", help="Optional Markdown output path."),
+) -> None:
+    """Render a side-by-side comparison Markdown table for two saved models."""
+    cfg = load_runtime_config()
+    db = Database(cfg.settings.modelinfo_db_path)
+    db.initialize()
+
+    items = []
+    for repo in (model_a, model_b):
+        model = db.get_model_by_repo(repo)
+        if model is None or model.id is None:
+            console.print(f"[red]Model '{repo}' not found in DB.[/red]")
+            raise typer.Exit(code=1)
+        items.append((model, db.get_model_artifacts(model.id), db.get_benchmarks_for_model(model.id)))
+
+    md = render_comparison_report(items, cfg.hardware)
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(md, encoding="utf-8")
+        console.print(f"[green]Saved comparison to {output}[/green]")
+    else:
+        print(md)
 
 
 if __name__ == "__main__":
