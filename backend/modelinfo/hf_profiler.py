@@ -362,7 +362,7 @@ class HFProfiler:
         hf_token: str = "",
         timeout: float = 20.0,
     ) -> None:
-        headers = {"User-Agent": "modelinfo/0.1"}
+        headers = {"User-Agent": "benchledger/0.1"}
         if hf_token:
             headers["Authorization"] = f"Bearer {hf_token}"
         self._owns_client = client is None

@@ -177,7 +177,7 @@ class StrixBenchmarksCollector:
         self.cache = cache
         self.headers = {
             "Accept": "application/vnd.github+json",
-            "User-Agent": "modelinfo/0.1",
+            "User-Agent": "benchledger/0.1",
         }
         if github_token:
             self.headers["Authorization"] = f"Bearer {github_token}"

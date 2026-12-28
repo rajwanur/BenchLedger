@@ -1,4 +1,4 @@
-"""Multi-source collectors for Modelinfo."""
+"""Multi-source collectors for BenchLedger."""
 
 from modelinfo.collectors.base import CollectedDocument
 

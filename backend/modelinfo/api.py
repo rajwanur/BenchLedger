@@ -1,4 +1,4 @@
-"""FastAPI backend serving the local Modelinfo Web Dashboard & Live Rendered Markdown Viewer."""
+"""FastAPI backend serving the local BenchLedger Web Dashboard & Live Rendered Markdown Viewer."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ class IngestRequest(BaseModel):
 
 
 def create_app(repo_root: Path | None = None) -> FastAPI:
-    app = FastAPI(title="Modelinfo API", version="0.1.0")
+    app = FastAPI(title="BenchLedger API", version="0.1.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],

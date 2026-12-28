@@ -1,4 +1,4 @@
-"""Environment settings and YAML config loaders for Modelinfo."""
+"""Environment settings and YAML config loaders for BenchLedger."""
 
 from __future__ import annotations
 
@@ -133,7 +133,7 @@ class AppSettings(BaseSettings):
     github_token: str = ""
     reddit_client_id: str = ""
     reddit_client_secret: str = ""
-    reddit_user_agent: str = "modelinfo/0.1 (local Strix Halo research tool)"
+    reddit_user_agent: str = "benchledger/0.1 (local Strix Halo research tool)"
 
     modelinfo_db_path: Path = Path("data/modelinfo.db")
     modelinfo_cache_dir: Path = Path("data/cache")

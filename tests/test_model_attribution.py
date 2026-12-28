@@ -1,6 +1,6 @@
 """Golden fixture tests for model attribution: a benchmark row may only be created from evidence about the researched model.
 
-Fixtures are verbatim excerpts of upstream READMEs Modelinfo actually parsed on 2026-12-28:
+Fixtures are verbatim excerpts of upstream READMEs BenchLedger actually parsed on 2026-12-28:
 peonist-ai/halogen-server, peonist-ai/halogen-flash-server and Niko1221/Strata. They previously produced
 `engine=halogen` rows for NemoChonk (a model neither Halogen README mentions) and "9060 tok/s prefill" rows
 for every model from Strata's supported-hardware table.

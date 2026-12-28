@@ -1,4 +1,4 @@
-# Modelinfo — Detailed Architecture & Implementation Plan
+# BenchLedger — Detailed Architecture & Implementation Plan
 
 > **Status:** **All 6 phases implemented & verified** (CLI, collectors, two-tier extractors, verifier, Markdown reports, FastAPI + React Web Dashboard with Live Rendered Markdown Viewer, freshness refresh, launch scripts, and README).
 
@@ -206,7 +206,7 @@ Pre-configured in `config/sources.yaml`:
 
 > **Plain-English Clarification:** "Extraction" has **nothing** to do with installing inference engines or downloading/running the LLMs you're researching. It simply means **turning messy text into a clean table row**—for example, reading a Reddit comment like *"getting 42 t/s tg / 900 pp on my 395 win11 vulkan w/ Q4_K_XL + dflash2"* and filling in the database columns (`os=windows`, `backend=vulkan`, `quant=Q4_K_XL`, `spec=dflash2`, `tg=42`, `pp=900`).
 
-Modelinfo splits this into two tiers so you stay completely in control:
+BenchLedger splits this into two tiers so you stay completely in control:
 
 ### Tier 1 — Deterministic Parsers (Zero AI / Zero API Cost)
 Used automatically whenever a source is already structured:
@@ -252,7 +252,7 @@ Generated consistently for every model (`data/reports/<model-slug>/<date>.md`, C
 - **Frontend (Phase 5 Local Web UI):** `Vite` + `React` + `TypeScript` + `Tailwind CSS` (Node `26.15.0` installed) — includes `react-markdown` + `remark-gfm` + `rehype-highlight` + Mermaid rendering for the **live rendered Markdown report viewer**.
 
 ```text
-Modelinfo/
+BenchLedger/
 ├── AGENTS.md
 ├── PLAN.md
 ├── .gitignore
@@ -340,7 +340,7 @@ Modelinfo/
 ### All Initial Decisions Confirmed
 1. **Hardware:** AMD Ryzen AI Max+ 395 ("Strix Halo") 128 GB unified memory (`gfx1151`), Windows primary + Linux dual-boot, 1 node default (2-node USB4 isolated).
 2. **Search Engine:** Local Docker **SearXNG** configured via gitignored `.env` (`SEARCH_BASE_URL`; generic placeholder in `.env.example`).
-3. **Scope & Storage:** Downloads (local network NAS or local Strix Halo NVMe SSD) and inference-engine installs stay **outside** Modelinfo; reports include explicit `NAS OK` / `Local SSD` / `Local NVMe Required (SSD Streaming)` guidance.
+3. **Scope & Storage:** Downloads (local network NAS or local Strix Halo NVMe SSD) and inference-engine installs stay **outside** BenchLedger; reports include explicit `NAS OK` / `Local SSD` / `Local NVMe Required (SSD Streaming)` guidance.
 4. **Delivery Order:** **CLI + Markdown reports first (Phases 1–4)**, followed by **Phase 5 Local Web Dashboard with a live Rendered Markdown Report Viewer**.
 5. **Pre-configured Sources & Engines:** `r/StrixHalo`, `r/LocalLLaMA`, `gufo.blog`, `gufo-org/gufo`, `jaedync/crucible-strix-halo`, `strix-halo-toolboxes.com`, `radeon-arena.com/strix/leaderboard`, `hyukudan/strix-halo-engine-lab`, `strixhalo.wiki`, `Niko1221/Strata`, `halogen`, `radiance`, standard engines (`llama.cpp`, `ik_llama.cpp`, `vLLM`, `SGLang`, `Lemonade`), and curated verified thread `r/StrixHalo/comments/1ytdr0v`.
 6. **File Naming:** Renamed `agent.md` → `AGENTS.md`.

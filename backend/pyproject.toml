@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "modelinfo"
+name = "benchledger"
 version = "0.1.0"
 description = "Local-first research, normalization, and benchmark aggregation system for open-weight LLMs on AMD Strix Halo 128GB."
 requires-python = ">=3.12"
@@ -37,6 +37,7 @@ llm = [
 ]
 
 [project.scripts]
+benchledger = "modelinfo.cli:app"
 modelinfo = "modelinfo.cli:app"
 
 [tool.setuptools.packages.find]

@@ -1,4 +1,4 @@
-# Launch Modelinfo Local Web Dashboard on Windows (PowerShell)
+# Launch BenchLedger Local Web Dashboard on Windows (PowerShell)
 param(
     [string]$HostAddr = "127.0.0.1",
     [int]$Port = 8000,
@@ -8,9 +8,12 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-$ModelinfoExe = Join-Path $RepoRoot ".venv\Scripts\modelinfo.exe"
+$CliExe = Join-Path $RepoRoot ".venv\Scripts\benchledger.exe"
+if (-not (Test-Path $CliExe)) {
+    $CliExe = Join-Path $RepoRoot ".venv\Scripts\modelinfo.exe"
+}
 
-if (-not (Test-Path $ModelinfoExe)) {
+if (-not (Test-Path $CliExe)) {
     Write-Error "Virtual environment not found. Run: uv venv .venv && uv pip install --python .venv\Scripts\python.exe -e 'backend[dev,collectors,web,llm]'"
 }
 
@@ -22,4 +25,4 @@ if ($Debug) {
     $ServeArgs += "--debug"
 }
 
-& $ModelinfoExe @ServeArgs
+& $CliExe @ServeArgs

@@ -8,7 +8,7 @@ interface MarkdownViewerProps {
   filename?: string;
 }
 
-export function MarkdownViewer({ markdown, filename = 'modelinfo-report.md' }: MarkdownViewerProps) {
+export function MarkdownViewer({ markdown, filename = 'benchledger-report.md' }: MarkdownViewerProps) {
   const [mode, setMode] = useState<'rendered' | 'raw'>('rendered');
   const [copied, setCopied] = useState(false);
 

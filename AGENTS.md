@@ -1,10 +1,10 @@
-# AGENTS.md — Engineering Guide for Modelinfo
+# AGENTS.md — Engineering Guide for BenchLedger
 
 ## 1. Project Overview
 
-**Modelinfo** is a local-first research, normalization, and benchmark aggregation system for open-weight LLMs (both newly released and older models). It collects scattered community and official evidence from Hugging Face, curated Strix Halo hubs and leaderboards, Reddit (`r/StrixHalo`, `r/LocalLLaMA`, and others), GitHub, inference-engine blogs, local metasearch (Docker SearXNG), and user-pasted Discord notes—turning them into consistent, reproducible comparison reports and exact download manifests.
+**BenchLedger** is a local-first research, normalization, and benchmark aggregation system for open-weight LLMs (both newly released and older models). It collects scattered community and official evidence from Hugging Face, curated Strix Halo hubs and leaderboards, Reddit (`r/StrixHalo`, `r/LocalLLaMA`, and others), GitHub, inference-engine blogs, local metasearch (Docker SearXNG), and user-pasted Discord notes—turning them into consistent, reproducible comparison reports and exact download manifests.
 
-The user uses **separate systems** to download models (to a local network NAS or directly to the Strix Halo machine) and to install/run inference engines. Modelinfo strictly owns **research, verification, comparison, and reproducibility guidance**.
+The user uses **separate systems** to download models (to a local network NAS or directly to the Strix Halo machine) and to install/run inference engines. BenchLedger strictly owns **research, verification, comparison, and reproducibility guidance**.
 
 ## 2. Target Hardware, Storage & Node Baseline (Default Profile)
 

@@ -1,4 +1,4 @@
-"""Typer + Rich CLI for Modelinfo (Phase 1)."""
+"""Typer + Rich CLI for BenchLedger."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from modelinfo.reporting.markdown import (
 from modelinfo.search import build_search_provider
 
 app = typer.Typer(
-    name="modelinfo",
+    name="benchledger",
     help="Local-first LLM research & benchmark aggregator for AMD Strix Halo 128GB.",
     no_args_is_help=True,
 )
@@ -72,7 +72,7 @@ def config_check() -> None:
     db = Database(cfg.settings.modelinfo_db_path)
     db.initialize()
 
-    table = Table(title="Modelinfo Configuration Check", show_header=True)
+    table = Table(title="BenchLedger Configuration Check", show_header=True)
     table.add_column("Setting", style="cyan")
     table.add_column("Value")
 
@@ -214,7 +214,7 @@ def list_models() -> None:
     db.initialize()
     rows = db.list_models()
     if not rows:
-        console.print("[yellow]No models profiled yet. Run: modelinfo profile <hf-repo>[/yellow]")
+        console.print("[yellow]No models profiled yet. Run: benchledger profile <hf-repo>[/yellow]")
         return
 
     table = Table(title="Saved Models", show_header=True)
@@ -240,7 +240,7 @@ def health() -> None:
     db = Database(cfg.settings.modelinfo_db_path)
     db.initialize()
 
-    table = Table(title="Modelinfo Adapter Health", show_header=True)
+    table = Table(title="BenchLedger Adapter Health", show_header=True)
     table.add_column("Adapter", style="cyan")
     table.add_column("Status")
     table.add_column("Detail")
@@ -418,7 +418,7 @@ def report_cmd(
     db.initialize()
     model = db.get_model_by_repo(query)
     if model is None or model.id is None:
-        console.print(f"[red]Model '{query}' not found in DB. Run: modelinfo profile {query}[/red]")
+        console.print(f"[red]Model '{query}' not found in DB. Run: benchledger profile {query}[/red]")
         raise typer.Exit(code=1)
 
     artifacts = db.get_model_artifacts(model.id)
@@ -500,7 +500,7 @@ def serve_cmd(
 
     log_level = "debug" if debug else "info"
     console.print(
-        f"[green]Starting Modelinfo dashboard on http://{host}:{port}[/green]"
+        f"[green]Starting BenchLedger dashboard on http://{host}:{port}[/green]"
         + (" [yellow](reload enabled)[/yellow]" if reload else "")
         + (" [cyan](debug logging)[/cyan]" if debug else "")
     )

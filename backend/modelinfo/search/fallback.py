@@ -16,7 +16,7 @@ class DuckDuckGoLiteProvider:
     def __init__(self, client: httpx.Client | None = None, timeout: float = 15.0) -> None:
         self._owns_client = client is None
         self.client = client or httpx.Client(
-            headers={"User-Agent": "modelinfo/0.1 (+local research tool)"},
+            headers={"User-Agent": "benchledger/0.1 (+local research tool)"},
             timeout=timeout,
             follow_redirects=True,
         )

@@ -1,4 +1,4 @@
-"""SQLite + FTS5 knowledge base for Modelinfo."""
+"""SQLite + FTS5 knowledge base for BenchLedger."""
 
 from __future__ import annotations
 

@@ -37,7 +37,7 @@ export function ManualInbox({
         <MessageSquarePlus className="w-5 h-5" style={{ color: 'var(--color-accent)' }} /> Manual Discord / Snippet Inbox
       </h2>
       <p className="text-xs leading-relaxed" style={{ color: 'var(--color-ink-muted)' }}>
-        Paste Discord messages, benchmark notes, or markdown tables. Modelinfo extracts speeds, OS, backend, quant,
+        Paste Discord messages, benchmark notes, or markdown tables. BenchLedger extracts speeds, OS, backend, quant,
         DFlash/spec decoding, and SSD streaming mode while enforcing verbatim quote checks.
       </p>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">

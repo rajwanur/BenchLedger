@@ -57,7 +57,7 @@ export function CompareView({ models }: { models: ModelSummary[] }) {
           Compare Selected ({selected.length})
         </button>
       </div>
-      {md && <MarkdownViewer markdown={md} filename="modelinfo-comparison.md" />}
+      {md && <MarkdownViewer markdown={md} filename="benchledger-comparison.md" />}
     </div>
   );
 }

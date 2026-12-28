@@ -1,4 +1,4 @@
-"""Shared Pydantic v2 domain models and strict provenance enums for Modelinfo."""
+"""Shared Pydantic v2 domain models and strict provenance enums for BenchLedger."""
 
 from __future__ import annotations
 

@@ -23,7 +23,7 @@ class FeedsCollector:
         self.cache = cache
         self._owns_client = client is None
         self.client = client or httpx.Client(
-            headers={"User-Agent": "modelinfo/0.1"},
+            headers={"User-Agent": "benchledger/0.1"},
             timeout=timeout,
             follow_redirects=True,
         )

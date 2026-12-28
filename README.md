@@ -8,7 +8,7 @@ Default target profile: **AMD Ryzen AI Max+ 395 ("Strix Halo", `gfx1151`, 128 GB
 
 > BenchLedger strictly owns **research, verification, comparison, and reproducibility/download manifests**. Downloading weights (to a LAN NAS or local NVMe SSD) and installing inference engines stay completely separate.
 
-> **Note:** The Python package and CLI entrypoint are currently named `modelinfo` (`backend/pyproject.toml`).
+> **Note:** The CLI provides `benchledger` (with `modelinfo` kept as a backward-compatible alias). Internal Python modules remain under `backend/modelinfo/` and default data paths remain `data/modelinfo.db` so existing installs stay compatible.
 
 ---
 
@@ -112,20 +112,20 @@ Open `http://127.0.0.1:8000`:
 
 ### 3. CLI Reference
 
-On Linux, replace `.venv\Scripts\modelinfo.exe` with `.venv/bin/modelinfo`.
+On Linux, replace `.venv\Scripts\benchledger.exe` with `.venv/bin/benchledger`.
 
 ```powershell
-.venv\Scripts\modelinfo.exe config-check
-.venv\Scripts\modelinfo.exe health
-.venv\Scripts\modelinfo.exe profile mistralai/NemoChonk-Nano-95B-A7B-Preview
-.venv\Scripts\modelinfo.exe collect mistralai/NemoChonk-Nano-95B-A7B-Preview
-.venv\Scripts\modelinfo.exe research mistralai/NemoChonk-Nano-95B-A7B-Preview
-.venv\Scripts\modelinfo.exe ingest mistralai/NemoChonk-Nano-95B-A7B-Preview --file notes.txt --channel strix-halo
-.venv\Scripts\modelinfo.exe report mistralai/NemoChonk-Nano-95B-A7B-Preview
-.venv\Scripts\modelinfo.exe compare org/Model-A org/Model-B
-.venv\Scripts\modelinfo.exe refresh --stale-days 7
-.venv\Scripts\modelinfo.exe list
-.venv\Scripts\modelinfo.exe serve --host 127.0.0.1 --port 8000 --reload --debug
+.venv\Scripts\benchledger.exe config-check
+.venv\Scripts\benchledger.exe health
+.venv\Scripts\benchledger.exe profile mistralai/NemoChonk-Nano-95B-A7B-Preview
+.venv\Scripts\benchledger.exe collect mistralai/NemoChonk-Nano-95B-A7B-Preview
+.venv\Scripts\benchledger.exe research mistralai/NemoChonk-Nano-95B-A7B-Preview
+.venv\Scripts\benchledger.exe ingest mistralai/NemoChonk-Nano-95B-A7B-Preview --file notes.txt --channel strix-halo
+.venv\Scripts\benchledger.exe report mistralai/NemoChonk-Nano-95B-A7B-Preview
+.venv\Scripts\benchledger.exe compare org/Model-A org/Model-B
+.venv\Scripts\benchledger.exe refresh --stale-days 7
+.venv\Scripts\benchledger.exe list
+.venv\Scripts\benchledger.exe serve --host 127.0.0.1 --port 8000 --reload --debug
 ```
 
 ---

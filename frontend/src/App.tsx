@@ -21,7 +21,7 @@ type Theme = 'light' | 'dark';
 
 function readInitialTheme(): Theme {
   try {
-    return localStorage.getItem('modelinfo-theme') === 'dark' ? 'dark' : 'light';
+    return localStorage.getItem('benchledger-theme') === 'dark' ? 'dark' : 'light';
   } catch {
     return 'light';
   }
@@ -36,7 +36,7 @@ export function App() {
   const [refreshTick, setRefreshTick] = useState(0);
   const [theme, setTheme] = useState<Theme>(readInitialTheme);
   const pollTimerRef = useRef<number | null>(null);
-  const ACTIVE_JOB_KEY = 'modelinfo-active-job';
+  const ACTIVE_JOB_KEY = 'benchledger-active-job';
 
   const clearPollTimer = () => {
     if (pollTimerRef.current !== null) {
@@ -68,7 +68,7 @@ export function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     try {
-      localStorage.setItem('modelinfo-theme', theme);
+      localStorage.setItem('benchledger-theme', theme);
     } catch {
       // ignore storage restrictions
     }
@@ -229,7 +229,7 @@ export function App() {
               >
                 <Cpu className="w-4 h-4" />
               </span>
-              Modelinfo
+              BenchLedger
             </div>
             <p className="text-[11px] mt-1" style={{ color: 'var(--color-ink-subtle)' }}>
               Strix Halo 128GB Research
@@ -397,7 +397,7 @@ export function App() {
               style={{ color: 'var(--color-ink-muted)', borderStyle: 'dashed' }}
             >
               Research a model using the search bar above or run{' '}
-              <code>modelinfo research &lt;model&gt;</code> in your terminal.
+              <code>benchledger research &lt;model&gt;</code> in your terminal.
             </div>
           )}
           {view === 'compare' && <CompareView models={models} />}
