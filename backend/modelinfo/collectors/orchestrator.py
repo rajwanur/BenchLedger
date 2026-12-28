@@ -11,6 +11,7 @@ from modelinfo.collectors.base import CollectedDocument
 from modelinfo.collectors.feeds import FeedsCollector
 from modelinfo.collectors.github import GitHubCollector
 from modelinfo.collectors.gufo_loom import GufoCollector, LoomCollector
+from modelinfo.collectors.halogen_arena import HalogenCollector, RadeonArenaCollector
 from modelinfo.collectors.reddit import RedditCollector
 from modelinfo.collectors.strix_hubs import StrixHubsCollector
 from modelinfo.collectors.webpage import WebPageFetcher, extract_clean_text
@@ -80,6 +81,18 @@ def collect_for_model(
     warnings.extend(loom_warns)
     providers_status["loom"] = {"docs": len(loom_docs), "entries": len(loom_entries), "warnings": len(loom_warns)}
 
+    halogen_docs, halogen_entries, halogen_warns = HalogenCollector(cache=cache).collect(model, refresh=refresh)
+    all_docs.extend(halogen_docs)
+    pre_extracted.extend(halogen_entries)
+    warnings.extend(halogen_warns)
+    providers_status["halogen"] = {"docs": len(halogen_docs), "entries": len(halogen_entries), "warnings": len(halogen_warns)}
+
+    arena_docs, arena_entries, arena_warns = RadeonArenaCollector(cache=cache).collect(model, refresh=refresh)
+    all_docs.extend(arena_docs)
+    pre_extracted.extend(arena_entries)
+    warnings.extend(arena_warns)
+    providers_status["radeon_arena"] = {"docs": len(arena_docs), "entries": len(arena_entries), "warnings": len(arena_warns)}
+
     # 1. Search healthcheck + query pack discovery (fetch real page text for top hits)
     search_health = provider.healthcheck()
     providers_status["search"] = search_health.model_dump()
@@ -87,6 +100,8 @@ def collect_for_model(
         page_fetcher = WebPageFetcher(cache=cache)
         seen_web_urls: set[str] = set()
         fetched_pages = 0
+        fetched_windows_pages = 0
+        _win_markers = ("windows", "vulkan", "lm studio", "lemonade", "adrenalin", "win11")
         for template in cfg.sources.query_packs:
             query = template.format(model=model.display_name)
             queries_executed += 1
@@ -100,13 +115,19 @@ def collect_for_model(
                     cache_path: str | None = None
                     content_hash: str | None = None
                     skip_ext = hit.url.lower().endswith((".pdf", ".mp4", ".png", ".jpg", ".zip"))
-                    if fetched_pages < 6 and not skip_ext and "youtube.com" not in hit.url.lower():
+                    blob_low = f"{query} {hit.title} {hit.snippet}".lower()
+                    is_win_hit = any(m in blob_low for m in _win_markers)
+                    can_fetch = (fetched_pages < 6) or (is_win_hit and fetched_windows_pages < 4)
+                    if can_fetch and not skip_ext and "youtube.com" not in hit.url.lower():
                         try:
                             html, cache_path, content_hash = page_fetcher.fetch_html(hit.url, refresh=refresh)
                             _, cleaned = extract_clean_text(html, url=hit.url)
                             if len(cleaned) > 120:
                                 text = cleaned[:15000]
-                                fetched_pages += 1
+                                if fetched_pages < 6:
+                                    fetched_pages += 1
+                                else:
+                                    fetched_windows_pages += 1
                         except Exception:
                             pass
                     all_docs.append(

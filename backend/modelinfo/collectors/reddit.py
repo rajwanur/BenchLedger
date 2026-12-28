@@ -274,6 +274,21 @@ class RedditCollector:
                         seen_urls.add(norm)
                         discovered.append((hit.url, hit.title, hit.snippet, hit.published_at))
 
+            # Extra Windows-focused Reddit discovery query for dual-boot parity
+            queries_run += 1
+            try:
+                win_hits = self.search_provider.search(
+                    f'site:reddit.com/r/StrixHalo Windows "{model_term}"',
+                    limit=4,
+                )
+                for hit in win_hits:
+                    norm = hit.url.rstrip("/").lower()
+                    if "reddit.com/r/" in norm and "/comments/" in norm and norm not in seen_urls:
+                        seen_urls.add(norm)
+                        discovered.append((hit.url, hit.title, hit.snippet, hit.published_at))
+            except httpx.HTTPError as exc:
+                warnings.append(f"Reddit Windows search failed: {type(exc).__name__}")
+
             for url, hit_title, hit_snippet, hit_pub in discovered[:max_discovered]:
                 doc, warn = self._fetch_thread(
                     url,

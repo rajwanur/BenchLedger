@@ -41,6 +41,8 @@ _URL_ENGINE_MAP: tuple[tuple[str, EngineName], ...] = (
     ("loom-fun.dev", EngineName.LOOM),
     ("huggingface.co/loom-fun", EngineName.LOOM),
     ("rocm/hrx-system", EngineName.LOOM),
+    ("peonist-ai/halogen", EngineName.HALOGEN),
+    ("peonist.ai/halogen", EngineName.HALOGEN),
     ("ggml-org/llama.cpp", EngineName.LLAMA_CPP),
     ("ik_llama.cpp", EngineName.IK_LLAMA_CPP),
     ("vllm-project/vllm", EngineName.VLLM),
@@ -59,6 +61,8 @@ _URL_STRIX_HALO_MARKERS: tuple[str, ...] = (
     "gufo-org/gufo",
     "loom-fun.dev",
     "huggingface.co/loom-fun",
+    "peonist-ai/halogen",
+    "peonist.ai/halogen",
 )
 
 QUANT_RE = re.compile(
@@ -125,7 +129,10 @@ def detect_backend(text: str) -> BackendType:
 
 def detect_os(text: str) -> OSType:
     lower = text.lower()
-    if re.search(r"\bwin(?:dows)?\s*(?:10|11)?\b", lower):
+    if re.search(
+        r"\bwin(?:dows)?\s*(?:10|11)?\b|\bwin1[01]\b|\badrenalin\b|\bdirectml\b|\bwindows-x64\b|\.exe\b|\bpowershell\b|\bvariable graphics memory\b",
+        lower,
+    ):
         return OSType.WINDOWS
     if re.search(r"\blinux\b|\bubuntu\b|\bfedora\b|\barch\b|\bnixos\b|\bcachyos\b|\bbazzite\b", lower):
         return OSType.LINUX
