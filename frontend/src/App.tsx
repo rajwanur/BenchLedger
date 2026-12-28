@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Activity, Cpu, GitCompare, MessageSquarePlus, Search, Trash2 } from 'lucide-react';
+import {
+  Activity,
+  Cpu,
+  GitCompare,
+  MessageSquarePlus,
+  Moon,
+  Search,
+  Sun,
+  Trash2,
+} from 'lucide-react';
 import { api } from './api';
 import type { ModelSummary } from './types';
 import { ModelDetail } from './components/ModelDetail';
@@ -8,6 +17,15 @@ import { ManualInbox } from './components/ManualInbox';
 import { HealthPanel } from './components/HealthPanel';
 
 type View = 'detail' | 'compare' | 'inbox' | 'health';
+type Theme = 'light' | 'dark';
+
+function readInitialTheme(): Theme {
+  try {
+    return localStorage.getItem('modelinfo-theme') === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
 
 export function App() {
   const [models, setModels] = useState<ModelSummary[]>([]);
@@ -16,6 +34,18 @@ export function App() {
   const [query, setQuery] = useState('');
   const [jobMsg, setJobMsg] = useState('');
   const [refreshTick, setRefreshTick] = useState(0);
+  const [theme, setTheme] = useState<Theme>(readInitialTheme);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('modelinfo-theme', theme);
+    } catch {
+      // ignore storage restrictions
+    }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
 
   const loadModels = async (selectId?: number) => {
     const list = await api.listModels();
@@ -35,14 +65,14 @@ export function App() {
 
   const triggerResearch = async (targetQuery: string, forceRefresh = false) => {
     if (!targetQuery.trim()) return;
-    setJobMsg(`Researching ${targetQuery}...`);
+    setJobMsg(`Researching ${targetQuery}…`);
     try {
       const { job_id } = await api.startResearch(targetQuery.trim(), forceRefresh);
       const timer = setInterval(async () => {
         const job = await api.getJob(job_id);
         if (job.status === 'done') {
           clearInterval(timer);
-          setJobMsg(`Done! ${job.result?.entries_added ?? 0} verified entries.`);
+          setJobMsg(`Done — ${job.result?.entries_added ?? 0} verified entries.`);
           setQuery('');
           await loadModels(job.result?.model_id);
           setView('detail');
@@ -68,82 +98,199 @@ export function App() {
     await loadModels();
   };
 
+  const navItems: { id: View; label: string; icon: typeof GitCompare }[] = [
+    { id: 'compare', label: 'Compare Models', icon: GitCompare },
+    { id: 'inbox', label: 'Evidence Inbox', icon: MessageSquarePlus },
+    { id: 'health', label: 'Adapter Health', icon: Activity },
+  ];
+
   return (
-    <div className="min-h-screen flex bg-slate-950 text-slate-100">
-      <aside className="w-72 shrink-0 border-r border-slate-800 bg-slate-900/60 flex flex-col">
-        <div className="p-4 border-b border-slate-800">
-          <div className="flex items-center gap-2 text-cyan-400 font-bold text-lg">
-            <Cpu className="w-5 h-5" /> Modelinfo
+    <div
+      className="min-h-screen flex flex-col md:flex-row"
+      style={{ background: 'var(--color-bg)', color: 'var(--color-ink)' }}
+    >
+      <aside
+        className="w-full md:w-72 shrink-0 flex flex-col"
+        style={{
+          background: 'var(--color-surface)',
+          borderRight: '1px solid var(--color-border)',
+          borderBottom: '1px solid var(--color-border)',
+        }}
+      >
+        <div
+          className="px-4 py-4 flex items-center justify-between"
+          style={{ borderBottom: '1px solid var(--color-border)' }}
+        >
+          <div>
+            <div
+              className="flex items-center gap-2 font-bold text-base"
+              style={{ fontFamily: 'var(--font-display)', color: 'var(--color-ink)' }}
+            >
+              <span
+                className="w-7 h-7 rounded-md inline-flex items-center justify-center shrink-0"
+                style={{
+                  background: 'var(--color-accent-soft)',
+                  color: 'var(--color-accent)',
+                  border: '1px solid var(--color-accent-border)',
+                }}
+              >
+                <Cpu className="w-4 h-4" />
+              </span>
+              Modelinfo
+            </div>
+            <p className="text-[11px] mt-1" style={{ color: 'var(--color-ink-subtle)' }}>
+              Strix Halo 128GB Research
+            </p>
           </div>
-          <p className="text-[11px] text-slate-400 mt-0.5">Strix Halo 128GB Research Hub</p>
         </div>
 
-        <nav className="p-2 space-y-1 border-b border-slate-800 text-xs">
-          <button onClick={() => setView('compare')} className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg ${view === 'compare' ? 'bg-cyan-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}>
-            <GitCompare className="w-4 h-4" /> Compare Models
-          </button>
-          <button onClick={() => setView('inbox')} className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg ${view === 'inbox' ? 'bg-cyan-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}>
-            <MessageSquarePlus className="w-4 h-4" /> Discord / Snippet Inbox
-          </button>
-          <button onClick={() => setView('health')} className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg ${view === 'health' ? 'bg-cyan-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}>
-            <Activity className="w-4 h-4" /> Adapter Health
-          </button>
+        <nav
+          className="p-2 flex md:flex-col gap-1 overflow-x-auto text-xs"
+          style={{ borderBottom: '1px solid var(--color-border)' }}
+        >
+          {navItems.map(({ id, label, icon: Icon }) => {
+            const active = view === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setView(id)}
+                className="flex items-center gap-2 px-3 py-2 rounded-md whitespace-nowrap transition text-left"
+                style={
+                  active
+                    ? {
+                        background: 'var(--color-accent-soft)',
+                        color: 'var(--color-accent)',
+                        fontWeight: 600,
+                      }
+                    : { color: 'var(--color-ink-muted)' }
+                }
+              >
+                <Icon className="w-4 h-4 shrink-0" /> {label}
+              </button>
+            );
+          })}
         </nav>
 
-        <div className="p-3 text-[11px] uppercase tracking-wider text-slate-500">Tracked Models ({models.length})</div>
-        <div className="flex-1 overflow-y-auto px-2 pb-4 space-y-1">
-          {models.map((m) => (
-            <div
-              key={m.id}
-              onClick={() => {
-                setSelectedId(m.id);
-                setView('detail');
-              }}
-              className={`group w-full text-left px-3 py-2.5 rounded-lg border text-xs transition cursor-pointer ${
-                view === 'detail' && selectedId === m.id
-                  ? 'bg-cyan-600/20 border-cyan-500/60 text-white'
-                  : 'border-transparent text-slate-300 hover:bg-slate-800/70'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="font-medium truncate">{m.display_name}</div>
-                <button
-                  onClick={(e) => handleDelete(e, m.id)}
-                  className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-rose-400 transition"
-                  title="Remove model"
+        <div
+          className="px-3.5 pt-3 pb-1.5 text-[11px] font-medium"
+          style={{ color: 'var(--color-ink-subtle)' }}
+        >
+          Tracked Models ({models.length})
+        </div>
+        <div className="flex-1 overflow-y-auto px-2 pb-4 space-y-1 max-h-56 md:max-h-none">
+          {models.map((m) => {
+            const active = view === 'detail' && selectedId === m.id;
+            const bestTg = m.best_linux_tg ?? m.best_windows_tg;
+            return (
+              <div
+                key={m.id}
+                onClick={() => {
+                  setSelectedId(m.id);
+                  setView('detail');
+                }}
+                className="group w-full text-left px-3 py-2.5 rounded-md text-xs transition cursor-pointer"
+                style={
+                  active
+                    ? {
+                        background: 'var(--color-accent-soft)',
+                        border: '1px solid var(--color-accent-border)',
+                        color: 'var(--color-ink)',
+                      }
+                    : {
+                        background: 'transparent',
+                        border: '1px solid transparent',
+                        color: 'var(--color-ink-muted)',
+                      }
+                }
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-medium truncate" style={{ color: 'var(--color-ink)' }}>
+                    {m.display_name}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => handleDelete(e, m.id)}
+                    className="opacity-0 group-hover:opacity-100 transition shrink-0"
+                    style={{ color: 'var(--color-ink-subtle)' }}
+                    title="Remove model"
+                    aria-label={`Remove ${m.display_name}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div
+                  className="text-[11px] flex justify-between gap-2 mt-1 tabular"
+                  style={{ color: 'var(--color-ink-subtle)' }}
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                  <span className="truncate">
+                    {m.architecture} · {m.benchmark_count} runs
+                  </span>
+                  <span
+                    className="font-mono font-medium shrink-0"
+                    style={{ color: bestTg ? 'var(--color-accent)' : 'var(--color-ink-subtle)' }}
+                  >
+                    {bestTg ? `${bestTg.toFixed(0)} t/s` : m.recommended_os}
+                  </span>
+                </div>
               </div>
-              <div className="text-[11px] text-slate-400 flex justify-between mt-0.5">
-                <span>{m.architecture} · {m.benchmark_count} benches</span>
-                <span className="text-cyan-400">{m.best_linux_tg || m.best_windows_tg ? `${(m.best_linux_tg ?? m.best_windows_tg)?.toFixed(0)} t/s` : m.recommended_os}</span>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </aside>
 
       <main className="flex-1 min-w-0 flex flex-col">
-        <header className="px-6 py-3 border-b border-slate-800 bg-slate-900/40 flex flex-wrap items-center justify-between gap-3">
-          <form onSubmit={handleResearch} className="flex items-center gap-2 flex-1 max-w-xl">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+        <header
+          className="px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3"
+          style={{
+            background: 'var(--color-surface)',
+            borderBottom: '1px solid var(--color-border)',
+          }}
+        >
+          <form onSubmit={handleResearch} className="flex items-center gap-2 flex-1 min-w-[240px] max-w-xl">
+            <div className="relative flex-1 min-w-0">
+              <Search
+                className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                style={{ color: 'var(--color-ink-subtle)' }}
+              />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Research a model (e.g. inkling 2 mini or Qwen/Qwen2.5-32B-Instruct)..."
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg pl-9 pr-3 py-2 text-xs"
+                placeholder="Research a model (e.g. inkling 2 mini or Qwen/Qwen3.8-27B)"
+                className="input-field w-full pl-9 pr-3 py-2"
               />
             </div>
-            <button type="submit" className="px-4 py-2 text-xs font-medium rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white">
+            <button type="submit" className="btn-primary py-2">
               Research
             </button>
           </form>
-          {jobMsg && <span className="text-xs text-cyan-300">{jobMsg}</span>}
+
+          <div className="flex items-center gap-3 shrink-0">
+            {jobMsg && (
+              <span className="text-xs font-medium" style={{ color: 'var(--color-accent)' }}>
+                {jobMsg}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="btn-secondary"
+              aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
+            >
+              {theme === 'light' ? (
+                <>
+                  <Moon className="w-3.5 h-3.5" /> Dark
+                </>
+              ) : (
+                <>
+                  <Sun className="w-3.5 h-3.5" /> Light
+                </>
+              )}
+            </button>
+          </div>
         </header>
 
-        <div className="p-6 flex-1 overflow-y-auto">
+        <div className="p-4 sm:p-6 flex-1 min-w-0 overflow-y-auto">
           {view === 'detail' && selectedId !== null && (
             <ModelDetail
               modelId={selectedId}
@@ -152,8 +299,12 @@ export function App() {
             />
           )}
           {view === 'detail' && selectedId === null && (
-            <div className="p-10 text-center text-slate-400 border border-dashed border-slate-800 rounded-xl">
-              Research a model using the search bar above or run <code>modelinfo research &lt;model&gt;</code> in your terminal.
+            <div
+              className="surface-card p-10 text-center text-sm"
+              style={{ color: 'var(--color-ink-muted)', borderStyle: 'dashed' }}
+            >
+              Research a model using the search bar above or run{' '}
+              <code>modelinfo research &lt;model&gt;</code> in your terminal.
             </div>
           )}
           {view === 'compare' && <CompareView models={models} />}

@@ -29,38 +29,53 @@ export function MarkdownViewer({ markdown, filename = 'modelinfo-report.md' }: M
   };
 
   return (
-    <div className="bg-slate-900/70 border border-slate-800 rounded-xl overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-800 bg-slate-900">
-        <div className="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800">
+    <div className="surface-card overflow-hidden">
+      <div
+        className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
+        style={{
+          background: 'var(--color-surface-subtle)',
+          borderBottom: '1px solid var(--color-border)',
+        }}
+      >
+        <div
+          className="inline-flex rounded-md p-0.5 gap-0.5"
+          style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)' }}
+        >
           <button
+            type="button"
             onClick={() => setMode('rendered')}
-            className={`flex items-center gap-1.5 px-3 py-1 text-xs rounded-md transition ${
-              mode === 'rendered' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-slate-200'
-            }`}
+            className="flex items-center gap-1.5 px-3 py-1 text-xs rounded whitespace-nowrap transition"
+            style={
+              mode === 'rendered'
+                ? { background: 'var(--color-accent)', color: 'var(--color-accent-ink)', fontWeight: 500 }
+                : { color: 'var(--color-ink-muted)' }
+            }
           >
             <Eye className="w-3.5 h-3.5" /> Rendered
           </button>
           <button
+            type="button"
             onClick={() => setMode('raw')}
-            className={`flex items-center gap-1.5 px-3 py-1 text-xs rounded-md transition ${
-              mode === 'raw' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-slate-200'
-            }`}
+            className="flex items-center gap-1.5 px-3 py-1 text-xs rounded whitespace-nowrap transition"
+            style={
+              mode === 'raw'
+                ? { background: 'var(--color-accent)', color: 'var(--color-accent-ink)', fontWeight: 500 }
+                : { color: 'var(--color-ink-muted)' }
+            }
           >
             <Code2 className="w-3.5 h-3.5" /> Raw Markdown
           </button>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            onClick={handleCopy}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200"
-          >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+          <button type="button" onClick={handleCopy} className="btn-secondary">
+            {copied ? (
+              <Check className="w-3.5 h-3.5" style={{ color: 'var(--color-ok)' }} />
+            ) : (
+              <Copy className="w-3.5 h-3.5" />
+            )}
             {copied ? 'Copied' : 'Copy'}
           </button>
-          <button
-            onClick={handleDownload}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200"
-          >
+          <button type="button" onClick={handleDownload} className="btn-secondary">
             <Download className="w-3.5 h-3.5" /> Download .md
           </button>
         </div>
@@ -71,7 +86,12 @@ export function MarkdownViewer({ markdown, filename = 'modelinfo-report.md' }: M
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{markdown}</ReactMarkdown>
         </div>
       ) : (
-        <pre className="p-4 text-xs font-mono text-slate-300 overflow-x-auto whitespace-pre-wrap">{markdown}</pre>
+        <pre
+          className="p-4 text-xs font-mono overflow-x-auto whitespace-pre-wrap"
+          style={{ color: 'var(--color-ink-muted)', background: 'var(--color-surface)' }}
+        >
+          {markdown}
+        </pre>
       )}
     </div>
   );

@@ -1,24 +1,369 @@
+/* Hallmark · genre: modern-minimal · theme: Cobalt · pre-emit critique: P5 H5 E5 S5 R5 V4 */
 @import "tailwindcss";
 
+:root {
+  color-scheme: light;
+
+  /* Typography (2+1 system) */
+  --font-display: 'Space Grotesk', 'IBM Plex Sans', sans-serif;
+  --font-body: 'IBM Plex Sans', 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Light Mode — Cobalt (tinted alabaster paper, zero pure #fff/#000) */
+  --color-bg: oklch(97.2% 0.006 252);
+  --color-surface: oklch(99.2% 0.003 252);
+  --color-surface-subtle: oklch(94.8% 0.008 252);
+  --color-surface-hover: oklch(92.8% 0.01 252);
+
+  --color-border: oklch(87.8% 0.011 252);
+  --color-border-strong: oklch(76.5% 0.015 252);
+
+  --color-ink: oklch(20.5% 0.016 256);
+  --color-ink-muted: oklch(44.5% 0.015 255);
+  --color-ink-subtle: oklch(56.5% 0.013 254);
+
+  /* Single restrained primary accent (Cobalt) */
+  --color-accent: oklch(47.5% 0.165 256);
+  --color-accent-hover: oklch(42% 0.165 256);
+  --color-accent-ink: oklch(98.5% 0.004 252);
+  --color-accent-soft: oklch(93.8% 0.025 256);
+  --color-accent-border: oklch(78% 0.075 256);
+
+  /* Semantic tokens */
+  --color-ok: oklch(43% 0.115 156);
+  --color-ok-soft: oklch(94.2% 0.028 156);
+  --color-ok-border: oklch(81% 0.065 156);
+
+  --color-warn: oklch(49% 0.125 68);
+  --color-warn-soft: oklch(95.2% 0.032 76);
+  --color-warn-border: oklch(82.5% 0.072 72);
+
+  --color-err: oklch(48% 0.165 24);
+  --color-err-soft: oklch(94.8% 0.026 24);
+  --color-err-border: oklch(82% 0.075 24);
+
+  /* Chart series palette (high-contrast on light paper) */
+  --chart-1: oklch(48% 0.165 256);  /* Cobalt — halogen */
+  --chart-2: oklch(49% 0.13 158);   /* Spruce — gufo */
+  --chart-3: oklch(52% 0.135 224);  /* Cerulean — loom */
+  --chart-4: oklch(56% 0.135 46);   /* Ochre — crucible / radiance */
+  --chart-5: oklch(50% 0.135 304);  /* Iris — strata / lemonade */
+  --chart-6: oklch(50% 0.135 344);  /* Plum — engine lab */
+  --chart-7: oklch(44% 0.045 254);  /* Slate-blue — llama.cpp */
+  --chart-8: oklch(50% 0.15 20);    /* Brick — vllm / sglang */
+  --chart-grid: oklch(89.5% 0.008 252);
+  --chart-axis: oklch(50% 0.014 254);
+
+  --body-weight: 400;
+  --shadow-card: 0 1px 2px oklch(20% 0.02 256 / 0.05);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Dark Mode — Luminance-stepped slate-ink (zero pure #000, zero neon glow) */
+  --color-bg: oklch(14.5% 0.014 255);
+  --color-surface: oklch(18.2% 0.015 255);
+  --color-surface-subtle: oklch(21.6% 0.016 255);
+  --color-surface-hover: oklch(25% 0.017 255);
+
+  --color-border: oklch(29% 0.016 255);
+  --color-border-strong: oklch(41% 0.018 255);
+
+  --color-ink: oklch(93.5% 0.008 250);
+  --color-ink-muted: oklch(72.5% 0.012 252);
+  --color-ink-subtle: oklch(59.5% 0.012 252);
+
+  /* Cobalt accent tuned for dark legibility */
+  --color-accent: oklch(70.5% 0.135 254);
+  --color-accent-hover: oklch(76% 0.128 254);
+  --color-accent-ink: oklch(16% 0.018 256);
+  --color-accent-soft: oklch(26.5% 0.042 256);
+  --color-accent-border: oklch(45% 0.095 256);
+
+  /* Semantic tokens */
+  --color-ok: oklch(74% 0.115 156);
+  --color-ok-soft: oklch(24.5% 0.036 156);
+  --color-ok-border: oklch(42% 0.075 156);
+
+  --color-warn: oklch(78% 0.125 76);
+  --color-warn-soft: oklch(25.5% 0.036 74);
+  --color-warn-border: oklch(44% 0.08 72);
+
+  --color-err: oklch(73% 0.145 24);
+  --color-err-soft: oklch(25% 0.04 24);
+  --color-err-border: oklch(45% 0.095 24);
+
+  /* Chart series palette (high-contrast on dark slate-ink) */
+  --chart-1: oklch(72% 0.135 254);
+  --chart-2: oklch(74% 0.125 158);
+  --chart-3: oklch(74% 0.125 220);
+  --chart-4: oklch(77% 0.125 60);
+  --chart-5: oklch(73% 0.125 304);
+  --chart-6: oklch(74% 0.125 344);
+  --chart-7: oklch(73% 0.045 252);
+  --chart-8: oklch(72% 0.14 22);
+  --chart-grid: oklch(25.5% 0.015 255);
+  --chart-axis: oklch(64% 0.012 252);
+
+  --body-weight: 300;
+  --shadow-card: none;
+}
+
 @layer base {
+  html,
   body {
-    @apply bg-slate-950 text-slate-100;
+    overflow-x: clip;
+    background-color: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    font-weight: var(--body-weight);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    font-style: normal;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+
+  code,
+  pre,
+  kbd {
+    font-family: var(--font-mono);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
   }
 }
 
-.md-body h1 { @apply text-2xl font-bold text-white border-b border-slate-800 pb-2 mb-4; }
-.md-body h2 { @apply text-xl font-semibold text-cyan-300 mt-6 mb-3 border-b border-slate-800/80 pb-1; }
-.md-body h3 { @apply text-base font-semibold text-slate-100 mt-4 mb-2; }
-.md-body p { @apply text-slate-300 leading-relaxed mb-3; }
-.md-body ul { @apply list-disc list-inside space-y-1 text-slate-300 mb-3; }
-.md-body blockquote { @apply border-l-4 border-cyan-500/60 bg-slate-900/70 pl-4 py-2 pr-3 rounded-r text-slate-300 my-3 text-sm; }
-.md-body code { @apply bg-slate-800 text-cyan-200 px-1.5 py-0.5 rounded text-xs font-mono; }
-.md-body pre { @apply bg-slate-900 border border-slate-800 rounded-lg p-3 overflow-x-auto my-3; }
-.md-body pre code { @apply bg-transparent p-0 text-emerald-300; }
-.md-body a { @apply text-cyan-400 hover:underline; }
-.md-body hr { @apply border-slate-800 my-5; }
-.md-body table { @apply w-full border-collapse text-xs my-3 overflow-hidden rounded-lg border border-slate-800; }
-.md-body thead { @apply bg-slate-900 text-slate-200; }
-.md-body th { @apply text-left px-3 py-2 border-b border-slate-700 font-semibold whitespace-nowrap; }
-.md-body td { @apply px-3 py-2 border-b border-slate-800/70 text-slate-300; }
-.md-body tbody tr:hover { @apply bg-slate-900/50; }
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.surface-card {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-card);
+}
+
+.surface-subtle {
+  background-color: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  padding: 0.45rem 0.9rem;
+  border-radius: 7px;
+  background-color: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 140ms ease, transform 120ms ease;
+  cursor: pointer;
+}
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--color-accent-hover);
+}
+.btn-primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 7px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-ink);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease;
+  cursor: pointer;
+}
+.btn-secondary:hover:not(:disabled) {
+  background-color: var(--color-surface-subtle);
+  border-color: var(--color-border-strong);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.45rem;
+  border-radius: 5px;
+  font-size: 0.65rem;
+  font-weight: 500;
+  line-height: 1.3;
+  background-color: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+}
+
+.input-field {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  color: var(--color-ink);
+  font-size: 0.75rem;
+  transition: border-color 140ms ease;
+}
+.input-field::placeholder {
+  color: var(--color-ink-subtle);
+}
+.input-field:hover {
+  border-color: var(--color-border-strong);
+}
+
+/* Rendered Markdown report typography (token-locked for Light & Dark) */
+.md-body {
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+.md-body h1 {
+  font-family: var(--font-display);
+  font-style: normal;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--color-ink);
+  border-bottom: 1px solid var(--color-border);
+  padding-bottom: 0.5rem;
+  margin-bottom: 1rem;
+}
+.md-body h2 {
+  font-family: var(--font-display);
+  font-style: normal;
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--color-accent);
+  border-bottom: 1px solid var(--color-border);
+  padding-bottom: 0.3rem;
+  margin-top: 1.5rem;
+  margin-bottom: 0.75rem;
+}
+.md-body h3 {
+  font-family: var(--font-display);
+  font-style: normal;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  margin-top: 1.1rem;
+  margin-bottom: 0.5rem;
+}
+.md-body p {
+  color: var(--color-ink-muted);
+  margin-bottom: 0.75rem;
+}
+.md-body strong {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+.md-body ul {
+  list-style: disc;
+  list-style-position: inside;
+  color: var(--color-ink-muted);
+  margin-bottom: 0.75rem;
+}
+.md-body li {
+  margin-bottom: 0.25rem;
+}
+.md-body blockquote {
+  border-left: 3px solid var(--color-accent-border);
+  background-color: var(--color-surface-subtle);
+  padding: 0.6rem 0.9rem;
+  border-radius: 0 6px 6px 0;
+  color: var(--color-ink-muted);
+  margin: 0.9rem 0;
+  font-size: 0.8125rem;
+}
+.md-body code {
+  background-color: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  color: var(--color-ink);
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-family: var(--font-mono);
+}
+.md-body pre {
+  background-color: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 0.75rem 0.95rem;
+  overflow-x: auto;
+  margin: 0.9rem 0;
+}
+.md-body pre code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--color-ink);
+}
+.md-body a {
+  color: var(--color-accent);
+  text-decoration: none;
+}
+.md-body a:hover {
+  text-decoration: underline;
+}
+.md-body hr {
+  border-color: var(--color-border);
+  margin: 1.25rem 0;
+}
+.md-body table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+  margin: 0.9rem 0;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.md-body thead {
+  background-color: var(--color-surface-subtle);
+}
+.md-body th {
+  text-align: left;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--color-border-strong);
+  color: var(--color-ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.md-body td {
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-ink-muted);
+}
+.md-body tbody tr:hover {
+  background-color: var(--color-surface-subtle);
+}

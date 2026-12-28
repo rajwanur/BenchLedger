@@ -19,31 +19,41 @@ export function CompareView({ models }: { models: ModelSummary[] }) {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
-        <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-          <GitCompare className="w-5 h-5 text-cyan-400" /> Side-by-Side Comparison
+    <div className="space-y-4 max-w-5xl">
+      <div className="surface-card p-5 space-y-3.5">
+        <h2 className="text-lg font-semibold flex items-center gap-2" style={{ color: 'var(--color-ink)' }}>
+          <GitCompare className="w-5 h-5" style={{ color: 'var(--color-accent)' }} /> Side-by-Side Comparison
         </h2>
         <div className="flex flex-wrap gap-2">
-          {models.map((m) => (
-            <button
-              key={m.id}
-              onClick={() => toggle(m.id)}
-              className={`px-3 py-1.5 text-xs rounded-lg border transition ${
-                selected.includes(m.id)
-                  ? 'bg-cyan-600/30 border-cyan-500 text-cyan-200'
-                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
-              }`}
-            >
-              {m.display_name}
-            </button>
-          ))}
+          {models.map((m) => {
+            const active = selected.includes(m.id);
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => toggle(m.id)}
+                className="px-3 py-1.5 text-xs rounded-md whitespace-nowrap transition"
+                style={
+                  active
+                    ? {
+                        background: 'var(--color-accent-soft)',
+                        border: '1px solid var(--color-accent-border)',
+                        color: 'var(--color-accent)',
+                        fontWeight: 600,
+                      }
+                    : {
+                        background: 'var(--color-surface-subtle)',
+                        border: '1px solid var(--color-border)',
+                        color: 'var(--color-ink-muted)',
+                      }
+                }
+              >
+                {m.display_name}
+              </button>
+            );
+          })}
         </div>
-        <button
-          onClick={runCompare}
-          disabled={selected.length === 0}
-          className="px-4 py-1.5 text-xs font-medium rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white"
-        >
+        <button type="button" onClick={runCompare} disabled={selected.length === 0} className="btn-primary">
           Compare Selected ({selected.length})
         </button>
       </div>
